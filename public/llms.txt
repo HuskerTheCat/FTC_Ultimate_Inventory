@@ -1,0 +1,25 @@
+# FTC Ultimate Inventory
+
+> Free parts-tracking app for FIRST robotics teams, on the web, Windows and Android, with live updates across teammates' devices.
+
+Each team brings its own free Firebase project. Open source under AGPL-3.0, made by Husker. Not affiliated with or endorsed by FIRST.
+
+## Guides
+
+- [Team setup](https://huskerthecat.github.io/FTC_Ultimate_Inventory/setup.html): create the team's Firebase project and install the app
+- [Quick start](https://huskerthecat.github.io/FTC_Ultimate_Inventory/docs/quick-start.html)
+- [How to use it](https://huskerthecat.github.io/FTC_Ultimate_Inventory/docs/how-to.html)
+- [Team admin](https://huskerthecat.github.io/FTC_Ultimate_Inventory/docs/admin.html)
+- [Troubleshooting](https://huskerthecat.github.io/FTC_Ultimate_Inventory/docs/troubleshooting.html)
+- [Privacy](https://huskerthecat.github.io/FTC_Ultimate_Inventory/privacy.html)
+
+## Links
+
+- [App](https://huskerthecat.github.io/FTC_Ultimate_Inventory/)
+- [Live demo](https://huskerthecat.github.io/FTC_Ultimate_Inventory/?demo)
+- [Source code](https://github.com/HuskerTheCat/FTC_Ultimate_Inventory)
+
+## Sister apps
+
+- [FTC Ultimate Competition](https://huskerthecat.github.io/FTC_Ultimate_Competition/)
+- [FTC Ultimate Design](https://huskerthecat.github.io/FTC_Ultimate_Design/)
