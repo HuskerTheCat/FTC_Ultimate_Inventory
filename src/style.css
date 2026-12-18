@@ -66,7 +66,6 @@ body {
   background: var(--bg);
   color: var(--text);
   font: 16px/1.45 Saira, system-ui, sans-serif;
-  font-variant-numeric: tabular-nums;
   padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
 }
 #app { max-width: 1160px; margin: 0 auto; padding: 20px 24px 96px; }
@@ -314,8 +313,9 @@ header .row { flex-wrap: nowrap; }
 /* Inventories, Orders, Make list and Locations, as in Competition. Phones: a bar along the bottom, in thumb reach, which
    things floating at the bottom sit above (--tabs-h). Computers and tablets: under the header. */
 .tabs { display: flex; gap: 4px; }
-.tabs .tab { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 56px; padding: 6px; background: none; color: var(--muted); font-size: 0.8rem; }
+.tabs .tab { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 56px; padding: 6px; background: none; color: color-mix(in srgb, var(--muted), var(--text) 35%); font-size: 0.8rem; }
 .tabs .tab[aria-current="page"] { color: var(--accent); }
+.tabs .tab svg { stroke-width: 2.4; }
 @media (hover: hover) { .tabs .tab:not([aria-current]):hover { color: var(--text); } }
 @media (max-width: 700px) {
   :root:has(.tabs) { --tabs-h: 61px; }
