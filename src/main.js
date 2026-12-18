@@ -274,14 +274,27 @@ function showBanner(text, { link, linkText, notice = false } = {}) {
   banner.textContent = text;
   banner.classList.toggle('notice', notice);
   if (link) banner.append(' ', Object.assign(document.createElement('a'), { href: link, target: '_blank', rel: 'noopener', textContent: linkText }));
-  const close = Object.assign(document.createElement('button'), { type: 'button', className: 'close', textContent: '×', onclick: () => banner.hidePopover() });
+  const close = Object.assign(document.createElement('button'), { type: 'button', className: 'close', textContent: '×', onclick: () => hideBanner(banner) });
   close.setAttribute('aria-label', 'Dismiss');
   banner.append(close);
+  clearTimeout(banner.closeTimer);
+  banner.classList.remove('closing');
   // A popover sits above open dialogs; showing it again puts it above one opened since.
   if (banner.matches(':popover-open')) banner.hidePopover();
   banner.showPopover();
   clearTimeout(errorTimer);
-  errorTimer = setTimeout(() => banner.hidePopover(), ERROR_MS);
+  errorTimer = setTimeout(() => hideBanner(banner), ERROR_MS);
+}
+
+// The banner lifts away (.closing in style.css) before it's hidden.
+function hideBanner(banner) {
+  if (!banner.matches(':popover-open') || banner.classList.contains('closing')) return;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return banner.hidePopover();
+  banner.classList.add('closing');
+  banner.closeTimer = setTimeout(() => {
+    banner.classList.remove('closing');
+    banner.hidePopover();
+  }, 200);
 }
 
 function showError(error) {
@@ -803,10 +816,11 @@ function renderInventory() {
   app.querySelector('#filters-toggle').onclick = toggleFilters;
   app.querySelector('.tabs').onclick = (e) => {
     const id = e.target.closest('[data-tab]')?.dataset.tab;
-    if (!id) return;
-    scrollTo(0, 0);
-    showTab(id);
+    if (id) leaveTab(id, () => { scrollTo(0, 0); showTab(id); });
   };
+  // Tab widths shift as fonts load and the window resizes, so the sliding bar follows them.
+  const tabsObserver = new ResizeObserver(placeTabBar);
+  for (const button of app.querySelectorAll('.tabs [data-tab]')) tabsObserver.observe(button);
   app.querySelector('#trash').onclick = openTrashDialog;
   app.querySelector('#export-backup').onclick = () => exportBackup().catch(showError);
   app.querySelector('#restore-backup').onclick = chooseBackup;
@@ -906,17 +920,117 @@ function renderInventory() {
   showTab(TABS.some((tab) => tab.id === localStorage.getItem(TAB_KEY)) ? localStorage.getItem(TAB_KEY) : 'inventories');
 }
 
+// Moves the bar under the current tab (desktop). It jumps into place the first time, then slides.
+function placeTabBar() {
+  const nav = app.querySelector('.tabs');
+  const current = nav?.querySelector('[aria-current]');
+  if (!current) return;
+  nav.style.setProperty('--bar-x', `${current.offsetLeft}px`);
+  nav.style.setProperty('--bar-w', `${current.offsetWidth}px`);
+  requestAnimationFrame(() => nav.classList.add('slide'));
+}
+
 // Shows a tab's page: the parts list for Inventories, or the tab's page in its place.
 function showTab(id) {
+  const from = TABS.findIndex((tab) => tab.id === localStorage.getItem(TAB_KEY));
+  const to = TABS.findIndex((tab) => tab.id === id);
   localStorage.setItem(TAB_KEY, id);
   for (const button of app.querySelectorAll('.tabs [data-tab]')) {
     if (button.dataset.tab === id) button.setAttribute('aria-current', 'page');
     else button.removeAttribute('aria-current');
   }
+  placeTabBar();
   const page = app.querySelector('#tabpage');
+  const inventoryPage = app.querySelector('#inventory-page');
+  const oldPage = inventoryPage.hidden ? page : inventoryPage;
+  const oldHeight = oldPage.getBoundingClientRect().height;
+  const oldCard = pageCard(oldPage)?.getBoundingClientRect();
   if (page.open) page.close();
-  app.querySelector('#inventory-page').hidden = id !== 'inventories';
+  inventoryPage.hidden = id !== 'inventories';
   TABS.find((tab) => tab.id === id).open?.();
+  // Switching tabs, the cards and bars of the new page stay solid and reshape (below), and what's on them fades in once the
+  // card has started moving: each piece rises a few pixels, one after another from the top, like settling into place.
+  if (from < 0 || from === to || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const shown = id === 'inventories' ? inventoryPage : page;
+  const content = pageContent(shown);
+  const settle = [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }];
+  content.forEach((el, i) => el.animate(settle, { duration: 280, delay: 75 + Math.min(i, 6) * 30, easing: 'cubic-bezier(0.33, 1, 0.68, 1)', fill: 'backwards' }));
+  const timing = { duration: 360, easing: 'cubic-bezier(0.33, 1, 0.68, 1)' };
+  const card = pageCard(shown);
+  if (oldCard && card) glideCard(shown, card, oldCard, timing);
+  // It also stretches or shrinks from the old page's height, counted only down to the bottom of the screen since a change
+  // further down can't be seen. On Orders, Make list and Locations the card itself does, so a shorter card visibly shrinks;
+  // the parts list grows by being uncovered. Only up and down is clipped, which keeps the shadows at the sides.
+  const box = id === 'inventories' ? shown : page.querySelector('.card');
+  if (!box) return;
+  const { top, height: newHeight } = box.getBoundingClientRect();
+  const startHeight = Math.min(oldHeight - (top - shown.getBoundingClientRect().top), innerHeight - top);
+  if (!(startHeight > 0) || Math.abs(newHeight - startHeight) < 2) return;
+  box.heightAnimation?.cancel(); // a quick second switch starts from wherever the first one got to
+  Object.assign(box.style, { overflowY: 'clip', boxSizing: 'border-box' });
+  const grow = box.animate([{ height: `${startHeight}px` }, { height: `${newHeight}px` }], timing);
+  box.heightAnimation = grow;
+  const done = () => { if (box.heightAnimation === grow) Object.assign(box.style, { overflowY: '', boxSizing: '' }); };
+  grow.finished.then(done, done);
+}
+
+// The page's card (Orders, Make list and Locations) or parts table (Inventories), when it has a background: a phone's parts
+// list has none.
+function pageCard(page) {
+  const card = page.id === 'inventory-page' ? page.querySelector(':scope > table') : page.querySelector('.card');
+  return card && getComputedStyle(card).backgroundColor !== 'rgba(0, 0, 0, 0)' ? card : null;
+}
+
+// Switching tabs, the card behind the new page glides from where the old one was: a stand-in background moves its top and
+// bottom edges there while the real card, see-through meanwhile, sits above it with its content. (Under the page it would
+// go behind the background's lines.)
+function glideCard(container, card, from, timing) {
+  const style = getComputedStyle(card);
+  const box = container.getBoundingClientRect();
+  const to = card.getBoundingClientRect();
+  const ghost = document.createElement('div');
+  Object.assign(ghost.style, { position: 'absolute', top: '0', left: `${to.left - box.left}px`, width: `${to.width}px`,
+    background: style.backgroundColor, borderRadius: style.borderRadius, boxShadow: style.boxShadow, pointerEvents: 'none' });
+  container.glide?.();
+  container.style.position = 'relative';
+  container.prepend(ghost);
+  Object.assign(card.style, { background: 'transparent', boxShadow: 'none', position: 'relative', zIndex: '1' });
+  const fromBottom = Math.min(from.bottom, innerHeight);
+  const glide = ghost.animate([
+    { transform: `translateY(${from.top - box.top}px)`, height: `${fromBottom - from.top}px` },
+    { transform: `translateY(${to.top - box.top}px)`, height: `${to.height}px` }], timing);
+  container.glide = () => {
+    container.glide = null;
+    ghost.remove();
+    container.style.position = '';
+    Object.assign(card.style, { background: '', boxShadow: '', position: '', zIndex: '' });
+  };
+  const done = () => { if (ghost.isConnected) container.glide?.(); };
+  glide.finished.then(done, done);
+}
+
+// What's on a page, without the cards and bars it sits on: what fades when switching tabs.
+function pageContent(page) {
+  return page.id === 'inventory-page'
+    ? page.querySelectorAll(':scope > :is(.projectpick, #packed-count, #add-more, #empty, #elsewhere), :scope > .toolbar > *, :scope > table > *')
+    : page.querySelectorAll('.card > :not(.row:last-child), .card > .row:last-child > *');
+}
+
+// Before switching tabs, what's on the current page fades out quickly (its card stays), so it doesn't just vanish. A second
+// click meanwhile switches straight away.
+function leaveTab(id, show) {
+  const switchNow = () => {
+    clearTimeout(leaveTab.timer);
+    leaveTab.fades?.forEach((fade) => fade.cancel());
+    leaveTab.fades = null;
+    show();
+  };
+  if (leaveTab.fades || id === localStorage.getItem(TAB_KEY) || matchMedia('(prefers-reduced-motion: reduce)').matches) return switchNow();
+  const inventoryPage = app.querySelector('#inventory-page');
+  const page = inventoryPage.hidden ? app.querySelector('#tabpage') : inventoryPage;
+  leaveTab.fades = [...pageContent(page)].map((el) => el.animate([{ opacity: 1 }, { opacity: 0, transform: 'translateY(-4px)' }],
+    { duration: 120, easing: 'ease-in', fill: 'forwards' }));
+  leaveTab.timer = setTimeout(switchNow, 120);
 }
 
 // Opening an inventory, project or packing list (from a link, a scan or a search) shows it in Inventories.
@@ -965,7 +1079,7 @@ function wireMenus() {
 }
 
 function showMenu(button, open) {
-  app.querySelector(`#${button.getAttribute('aria-controls')}`).hidden = !open;
+  showDropDown(app.querySelector(`#${button.getAttribute('aria-controls')}`), open);
   button.setAttribute('aria-expanded', String(open));
   // The app switcher's cube turns into the suite cube while its menu is open.
   if (button.id !== 'apps-toggle') return;
@@ -1015,8 +1129,118 @@ async function openSuiteApp(e) {
 // The Filters button shows or hides the filter and sort controls.
 function toggleFilters(e) {
   const filters = app.querySelector('#filters');
-  filters.hidden = !filters.hidden;
-  e.currentTarget.setAttribute('aria-expanded', String(!filters.hidden));
+  const open = filters.hidden || filters.classList.contains('closing');
+  showDropDown(filters, open);
+  e.currentTarget.setAttribute('aria-expanded', String(open));
+}
+
+// Shows a menu or the Filters panel, or lifts it away before hiding it (.closing in style.css). Opening drops it down by CSS alone.
+// The Filters panel sits in the page, so what's below it slides along: its bottom margin starts (or ends) pulled up by its own height.
+function showDropDown(el, open) {
+  if (open === !el.hidden && !el.classList.contains('closing')) return; // already so: redraws call this every time
+  clearTimeout(el.closeTimer);
+  el.flowAnimation?.cancel();
+  el.classList.remove('closing');
+  const motion = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (open || el.hidden || !motion) {
+    el.hidden = !open;
+    if (open && motion) slideFlow(el, 'open');
+    return;
+  }
+  el.classList.add('closing');
+  slideFlow(el, 'close');
+  el.closeTimer = setTimeout(() => {
+    el.flowAnimation?.cancel();
+    el.classList.remove('closing');
+    el.hidden = true;
+  }, 200);
+}
+
+// Dialogs close in many ways (buttons, Escape, a form's method="dialog") and some close and reopen at once with new content,
+// so the real dialog still closes instantly and a copy of it fades away in its place. The copy has no ids and is inert, so
+// nothing can find, click or focus it. It's skipped when another dialog is open by then.
+new MutationObserver((records) => {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  for (const { target, oldValue } of records) {
+    if (target.localName !== 'dialog' || target.open || oldValue === null || target.classList.contains('tabpage')) continue;
+    if (target.isConnected && document.querySelector('dialog[open]:not(.tabpage, .dialog-ghost)')) continue;
+    fadeClosedDialog(target);
+  }
+}).observe(document.body, { attributeFilter: ['open'], attributeOldValue: true, subtree: true });
+
+// A details (More details, Add an order...) grows open with its content dropping in, and on a click to close it shrinks back
+// with its content lifting away before it really closes. Browsers keep the content rendered while closed, so these run here.
+const DROP = [{ opacity: 0, transform: 'translateY(-12px) scale(0.96)' }, { opacity: 1, transform: 'none' }];
+document.addEventListener('toggle', (e) => {
+  const details = e.target;
+  if (details.localName !== 'details' || !details.open || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (performance.now() < (details.quietUntil ?? 0)) return; // a click below toggled it and animates it itself
+  animateDetails(details, 'open'); // opened by the app (an order to edit) or drawn open: the content drops in
+}, true);
+document.addEventListener('click', (e) => {
+  const summary = e.target.closest('summary');
+  const details = summary?.parentElement;
+  if (details?.localName !== 'details' || summary !== details.querySelector(':scope > summary') || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  e.preventDefault();
+  if (details.closing) return;
+  // Its closed height is measured by closing it for a moment (a closed .adder has less padding), before the browser draws.
+  details.quietUntil = performance.now() + 100;
+  const wasOpen = details.open;
+  details.open = false;
+  const closed = details.offsetHeight;
+  details.open = true;
+  if (!wasOpen) return void animateDetails(details, 'open', closed);
+  details.closing = true;
+  animateDetails(details, 'close', closed).then(() => {
+    details.closing = false;
+    details.open = false;
+  });
+}, true);
+
+// Without a closed height (opened by the app), only the content drops in.
+function animateDetails(details, how, closed) {
+  const opening = how === 'open';
+  const timing = opening ? { duration: 280, easing: 'cubic-bezier(0.2, 0.8, 0.3, 1)' } : { duration: 200, easing: 'ease-in', fill: 'forwards' };
+  const fades = [...details.querySelectorAll(':scope > :not(summary)')].map((child) => child.animate(opening ? DROP : [...DROP].reverse(), timing));
+  if (closed === undefined) return Promise.resolve();
+  const heights = [{ height: `${closed}px` }, { height: `${details.offsetHeight}px` }];
+  details.style.overflow = 'clip';
+  details.style.boxSizing = 'border-box';
+  const grow = details.animate(opening ? heights : heights.reverse(), timing);
+  return grow.finished.then(() => {
+    grow.cancel();
+    fades.forEach((fade) => fade.cancel());
+    details.style.overflow = details.style.boxSizing = '';
+  }, () => {});
+}
+
+function fadeClosedDialog(dialog) {
+  const ghost = dialog.cloneNode(true);
+  for (const el of [ghost, ...ghost.querySelectorAll('[id]')]) el.removeAttribute('id');
+  const fields = dialog.querySelectorAll('input, select, textarea');
+  ghost.querySelectorAll('input, select, textarea').forEach((field, i) => {
+    field.value = fields[i].value;
+    if ('checked' in field) field.checked = fields[i].checked;
+  });
+  ghost.inert = true;
+  ghost.classList.add('dialog-ghost');
+  ghost.setAttribute('open', '');
+  const backdrop = Object.assign(document.createElement('div'), { className: 'backdrop-ghost' });
+  document.body.append(backdrop, ghost);
+  ghost.scrollTop = dialog.scrollTop;
+  setTimeout(() => {
+    ghost.remove();
+    backdrop.remove();
+  }, 200);
+}
+
+function slideFlow(el, how) {
+  if (getComputedStyle(el).position !== 'static') return;
+  const { marginTop, marginBottom } = getComputedStyle(el);
+  const frames = [{ marginBottom: `${-el.offsetHeight - parseFloat(marginTop)}px` }, { marginBottom }];
+  el.flowAnimation = el.animate(how === 'open' ? frames : frames.reverse(), how === 'open'
+    ? { duration: 280, easing: 'cubic-bezier(0.2, 0.8, 0.3, 1)' }
+    : { duration: 200, easing: 'ease-in', fill: 'forwards' });
 }
 
 // Rows for the current project: its own parts, or the inventory parts it uses with how many it uses.
@@ -1084,7 +1308,7 @@ function renderViewBar(columns) {
   app.querySelector('#group').value = state.group;
   const selecting = Boolean(state.selected);
   app.querySelector('#select').hidden = selecting;
-  app.querySelector('#bulkbar').hidden = !selecting;
+  showDropDown(app.querySelector('#bulkbar'), selecting);
   if (!selecting) return;
   app.querySelector('#selected-count').textContent = `${countParts(state.selected.size)} selected`;
   app.querySelector('#bulk-edit').disabled = !state.selected.size;
@@ -2277,25 +2501,39 @@ function openProjectDialog() {
   dialog.showModal();
 }
 
-// The two boxes that add a location: a plain one, or grid storage with its rows and columns.
-const locationAdders = (open = false) => `
-  <div class="adders">
-    <details class="adder collapsible"${open ? ' open' : ''}>
-      <summary>${ICON_PLUS}Add location</summary>
+// The two ways to add a location: a plain one, or grid storage with its rows and columns. On the Locations page they're two
+// buttons that each drop a box down below them (watchLocationAdders); in the New location dialog both boxes show at once.
+const LOCATION_ADDER_FIELDS = `
       <div class="password">
         <input id="new-location" maxlength="200" placeholder="Bin or shelf, e.g. Bin 3" aria-label="Location name" />
         <button type="button" id="add-location">Add</button>
-      </div>
-    </details>
-    <details class="adder collapsible"${open ? ' open' : ''}>
-      <summary>${ICON_PLUS}Add grid</summary>
+      </div>`;
+const GRID_ADDER_FIELDS = () => `
       <input id="new-grid-name" maxlength="200" placeholder="Name, e.g. Drawer cabinet" aria-label="Grid name" />
       <div class="password">
         <input id="new-grid-rows" type="number" min="1" max="${GRID_MAX.rows}" placeholder="Rows" aria-label="Rows" />
         <input id="new-grid-cols" type="number" min="1" max="${GRID_MAX.cols}" placeholder="Columns" aria-label="Columns" />
         <button type="button" id="add-grid">Add</button>
-      </div>
+      </div>`;
+const locationAdders = (open = false) => open ? `
+  <div class="adders">
+    <details class="adder collapsible" open>
+      <summary>${ICON_PLUS}Add location</summary>${LOCATION_ADDER_FIELDS}
     </details>
+    <details class="adder collapsible" open>
+      <summary>${ICON_PLUS}Add grid</summary>${GRID_ADDER_FIELDS()}
+    </details>
+    <p class="adder-error small" role="alert" hidden></p>
+  </div>` : `
+  <div class="adder-page">
+    <div class="row adder-buttons">
+      <button type="button" class="secondary accent" data-adder="location" aria-expanded="false">${ICON_PLUS}Add location</button>
+      <button type="button" class="secondary accent" data-adder="grid" aria-expanded="false">${ICON_PLUS}Add grid</button>
+    </div>
+    <div class="adder collapsible" data-adder-box="location" hidden>${LOCATION_ADDER_FIELDS}
+    </div>
+    <div class="adder collapsible" data-adder-box="grid" hidden>${GRID_ADDER_FIELDS()}
+    </div>
     <p class="adder-error small" role="alert" hidden></p>
   </div>`;
 
@@ -2329,6 +2567,14 @@ function watchLocationAdders(root, onAdded) {
     fb.addLocation(name, grid).catch(showError);
     onAdded(name);
   };
+  for (const button of root.querySelectorAll('[data-adder]')) {
+    button.onclick = () => {
+      const box = root.querySelector(`[data-adder-box="${button.dataset.adder}"]`);
+      const open = box.hidden || box.classList.contains('closing');
+      showDropDown(box, open);
+      button.setAttribute('aria-expanded', String(open));
+    };
+  }
   root.querySelector('#add-location').onclick = add;
   root.querySelector('#add-grid').onclick = addGrid;
   const onEnter = (action) => (e) => {
@@ -3409,14 +3655,14 @@ function offerUndo(text, undo, key = null) {
     hideUndo();
     undo();
   };
-  bar.hidden = false;
+  showDropDown(bar, true);
   undoKey = key;
   clearTimeout(undoTimer);
   undoTimer = setTimeout(hideUndo, UNDO_MS);
 }
 
 function hideUndo() {
-  app.querySelector('#undo').hidden = true;
+  showDropDown(app.querySelector('#undo'), false);
   undoKey = null;
 }
 

@@ -325,12 +325,15 @@ header .row { flex-wrap: nowrap; }
 @media (min-width: 701px) {
   .tabs { margin-bottom: 20px; border-bottom: 1px solid var(--border); }
   .tabs .tab { flex: none; flex-direction: row; gap: 8px; min-height: 44px; padding: 8px 16px; border-radius: 10px 10px 0 0; font-size: 1rem; }
-  .tabs .tab[aria-current="page"] { box-shadow: inset 0 -2px var(--accent); }
+  .tabs { position: relative; }
+  .tabs::after { content: ''; position: absolute; left: 0; bottom: 0; width: var(--bar-w, 0); height: 2px; background: var(--accent); transform: translateX(var(--bar-x, 0)); pointer-events: none; }
 }
+@media (min-width: 701px) and (prefers-reduced-motion: no-preference) { .tabs.slide::after { transition: transform 0.25s ease, width 0.25s ease; } }
 /* Orders, Make list and Locations: their page sits in the window like the parts list, not floating like a dialog. */
 #tabpage { position: static; width: auto; max-height: none; overflow: visible; margin: 0; padding: 0; background: none; box-shadow: none; color: inherit; }
 #tabpage .card { box-shadow: var(--card-shadow); }
-#tabpage .card > .row:last-child { bottom: var(--tabs-h, 0px); }
+/* Nothing clips a tab page's card the way a dialog does, so its footer rounds its own bottom corners to the card's (16px less the border). */
+#tabpage .card > .row:last-child { bottom: var(--tabs-h, 0px); border-radius: 0 0 15px 15px; }
 /* Buttons with an icon and a label: Scan, Filters and the part form's barcode Scan. */
 :is(#scan, #filters-toggle, #scan-barcode) { display: inline-flex; align-items: center; gap: 8px; background: var(--surface); }
 /* Square icon buttons that open a menu: the header menu and More. */
@@ -376,6 +379,34 @@ button.icon:hover, button.icon[aria-expanded="true"] { background: var(--raised)
   box-shadow: var(--float-shadow);
 }
 .menu[hidden] { display: none; }
+/* Menus and the Filters panel drop down when they open (the animation restarts every time [hidden] comes off) and lift away
+   when they close: showDropDown in main.js adds .closing, then hides them once lift-away has played (200ms). */
+@keyframes drop-down { from { opacity: 0; transform: translateY(-12px) scale(0.96); } }
+@keyframes lift-away { to { opacity: 0; transform: translateY(-12px) scale(0.96); } }
+/* The same motion for everything else that opens: dialogs grow in over a fading backdrop and, once closed, a copy of them
+   fades away (fadeClosedDialog in main.js); the undo toast rises from the bottom; the error banner and the selection bar drop
+   in and lift away (.closing, added by main.js before it hides them); a details grows and shrinks (animateDetails in main.js). */
+@keyframes rise-in { from { opacity: 0; transform: translateY(12px) scale(0.96); } }
+@keyframes sink-away { to { opacity: 0; transform: translateY(12px) scale(0.96); } }
+@keyframes pop-in { from { opacity: 0; transform: scale(0.95); } }
+@keyframes pop-away { to { opacity: 0; transform: scale(0.95); } }
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes fade-away { to { opacity: 0; } }
+@media (prefers-reduced-motion: no-preference) {
+  .menu:not([hidden]), .filters:not([hidden]), .adder-page > .adder:not([hidden]) { transform-origin: top; animation: drop-down 0.28s cubic-bezier(0.2, 0.8, 0.3, 1); }
+  .menu.closing, .filters.closing, .adder-page > .adder.closing { animation: lift-away 0.2s ease-in forwards; pointer-events: none; }
+  .toast:not([hidden]) { animation: rise-in 0.28s cubic-bezier(0.2, 0.8, 0.3, 1); }
+  .toast.closing { animation: sink-away 0.2s ease-in forwards; pointer-events: none; }
+  dialog[open]:not(.tabpage) { animation: pop-in 0.28s cubic-bezier(0.2, 0.8, 0.3, 1); }
+  dialog[open]:not(.tabpage)::backdrop { animation: fade-in 0.28s ease-out; }
+  dialog[open].dialog-ghost { animation: pop-away 0.2s ease-in forwards; }
+  .backdrop-ghost { animation: fade-away 0.2s ease-in forwards; }
+  #error:popover-open, #bulkbar:not([hidden]) { animation: drop-down 0.28s cubic-bezier(0.2, 0.8, 0.3, 1); }
+  #error.closing, #bulkbar.closing { animation: lift-away 0.2s ease-in forwards; pointer-events: none; }
+}
+/* A closed dialog's look-alike while it fades: centered like an open one, never clickable or focusable. */
+.dialog-ghost { position: fixed; inset: 0; z-index: 50; margin: auto; height: fit-content; pointer-events: none; }
+.backdrop-ghost { position: fixed; inset: 0; z-index: 49; background: var(--backdrop); backdrop-filter: blur(3px); pointer-events: none; }
 .menu h3 { margin: 10px 10px 4px; font-size: 0.8rem; font-weight: 500; color: var(--muted); }
 .menu h3:first-child { margin-top: 4px; }
 .menu-item {
@@ -432,11 +463,10 @@ a.menu-item { min-height: 42px; border-radius: 10px; text-decoration: none; }
 .types label:has(input:checked) { background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent); }
 .types label:has(input:focus-visible) { box-shadow: var(--focus); }
 .toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 8px; margin-bottom: 16px; }
-.toolbar:has(+ .filters:not([hidden])) { margin-bottom: 8px; }
 #filters-toggle.active { color: var(--accent); }
 #filter-count { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--accent); color: var(--bg); font-size: 0.8rem; line-height: 20px; text-align: center; }
 /* The panel the Filters button opens: filters on one row, sort and grouping on the next. */
-.filters { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-bottom: 16px; padding: 12px; background: var(--surface); border: 1px solid transparent; border-radius: 14px; }
+.filters { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin: -8px 0 16px; padding: 12px; background: var(--surface); border: 1px solid transparent; border-radius: 14px; }
 .filters[hidden] { display: none; }
 .filters .row { width: 100%; }
 .filters .row > span { width: 44px; font-weight: 600; }
@@ -841,7 +871,14 @@ dialog:has(.locations) { width: min(720px, calc(100% - 32px)); }
 :is(#add, .toolbar > button:last-child, [data-start="#add"]) { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 :is(#add, #add-more, .toolbar > button:last-child, [data-start="#add"], .collapsible > summary) svg { flex: none; width: 18px; height: 18px; }
 /* A closed add box is just its heading, like the other add links; it becomes a box once open. */
-.adder:not([open]) { padding: 4px 0; border-color: transparent; background: none; }
+details.adder:not([open]) { padding: 4px 0; border-color: transparent; background: none; }
+/* On the Locations page: Add location and Add grid buttons, each dropping its box down below them. */
+.adder-buttons { gap: 8px; }
+.adder-buttons button { display: inline-flex; align-items: center; gap: 6px; }
+.adder-buttons svg { flex: none; width: 18px; height: 18px; }
+.adder-buttons button[aria-expanded="true"] { background: color-mix(in srgb, var(--accent) 15%, var(--surface)); }
+.adder-page > .adder { margin-top: 12px; }
+.adder-page > .adder[hidden] { display: none; }
 .collapsible > summary::-webkit-details-marker { display: none; }
 /* Browsers wrap a details' content in one box, so its fields are spaced with margins instead of a flex gap. */
 .collapsible > * + :not(datalist) { margin-top: 8px; }
