@@ -6,13 +6,17 @@ Before running **Build apps**, add the version's section at the top, e.g. `## v0
 
 List only the bigger changes every user would notice. Small or technical changes go under one last line: `- Bug fixes and small improvements.`
 
-## v0.7.1 · Dec 18, 2026
+## v0.7.1 · Dec 19, 2026
 
 **Team owners:** re-publish the Firebase rules (rules version 11).
 
 - **Animations:** added animations to most menus
 - **Team setup:** improved team setup process
 - **App tour:** new members can now take a tour of the app
+- **Welcome:** a new welcome animation the first time you join or create a team
+- **Smarter search:** search forgives typos and highlights what it found
+- **Phones:** pull down to refresh, swipe a part right to edit it or left to delete it
+- **Shortcuts:** tap Low stock to order more, tap an order or make list badge to jump to it, and press ? on a computer for keyboard shortcuts
 - Bug fixes and small improvements
 
 ## v0.7.0 · Nov 2, 2026
