@@ -994,18 +994,20 @@ function playWelcome(created, name) {
   });
 }
 
-// A new member's quick tour: a spotlight moves over each main control in turn, with a line about it.
+// A new member's quick tour: a spotlight moves over each main control in turn, with a line about it. A step with a menu
+// opens that menu and points at an item in it.
 const TOUR = [
   ['#search', 'Search', 'Find any part by its name, part number or tag.'],
   ['#add', 'Add part', 'Add a part to the inventory. Pick it from the built-in catalog of FTC parts, or type your own.'],
   ['#scan', 'Scan', 'Scan a part’s QR label or a package’s barcode to jump straight to it.'],
   ['.tabs', 'Tabs', 'Switch between the inventories, orders, the make list and locations.'],
-  ['#main-menu-toggle', 'Menu', 'Your team, the change log, backups, help and the light theme are in here.'],
+  ['#main-menu-toggle', 'Menu', 'Your team, the change log, backups and the light theme are in here.'],
+  ['#help', 'Help', 'The full guide to everything in the app, step by step with pictures. It’s always here in the menu.', '#main-menu-toggle'],
 ];
 
 function startTour() {
   // Only what's on screen at this size, so a step never points at nothing.
-  const steps = TOUR.filter(([selector]) => app.querySelector(selector)?.getClientRects().length);
+  const steps = TOUR.filter(([selector, , , menu]) => app.querySelector(menu ?? selector)?.getClientRects().length);
   if (!steps.length) return;
   const dialog = Object.assign(document.createElement('dialog'), { className: 'tour' });
   dialog.innerHTML = `
@@ -1036,8 +1038,16 @@ function startTour() {
     const left = Math.min(Math.max(12, r.left + r.width / 2 - bubble.offsetWidth / 2), innerWidth - bubble.offsetWidth - 12);
     Object.assign(bubble.style, { left: `${left}px`, top: `${below ? r.bottom + pad + gap : r.top - pad - gap - bubble.offsetHeight}px` });
   };
-  const show = () => {
-    const [, title, text] = steps[at];
+  const show = async () => {
+    const [, title, text, menu] = steps[at];
+    // Its menu open (a tap on Back or Next closes menus), once it has finished opening, so the spotlight lands on the item.
+    closeMenus();
+    if (menu) {
+      const button = app.querySelector(menu);
+      showMenu(button, true);
+      const list = app.querySelector(`#${button.getAttribute('aria-controls')}`);
+      await Promise.all(list.getAnimations().map((a) => a.finished.catch(() => {})));
+    }
     bubble.querySelector('.eyebrow').textContent = `${at + 1} of ${steps.length}`;
     bubble.querySelector('h2').textContent = title;
     bubble.querySelector('.tour-text').textContent = text;
@@ -1051,6 +1061,7 @@ function startTour() {
   addEventListener('resize', place);
   dialog.addEventListener('close', () => {
     removeEventListener('resize', place);
+    closeMenus();
     setTimeout(() => dialog.remove());
   }, { once: true });
   dialog.showModal();
@@ -1078,7 +1089,7 @@ function renderInventory() {
             <button id="bug" class="menu-item">${ICON_BUG}Report bug</button>
             <button id="feature" class="menu-item">${ICON_BULB}Request feature</button>
             <button id="whats-new" class="menu-item">${ICON_MEGAPHONE}What’s new<span class="new-dot" hidden></span></button>
-            <a class="menu-item" href="${HELP_URL}" target="_blank" rel="noopener">${ICON_HELP}Help</a>
+            <a id="help" class="menu-item" href="${HELP_URL}" target="_blank" rel="noopener">${ICON_HELP}Help</a>
             <button id="shortcuts" class="menu-item keyboard-only">${ICON_KEYBOARD}Keyboard shortcuts</button>
             <hr />
             <button id="theme" class="menu-item" role="switch" aria-checked="${document.documentElement.dataset.theme === 'light'}">${ICON_SUN}Pain and suffering mode<span class="switch" aria-hidden="true"></span></button>
