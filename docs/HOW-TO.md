@@ -28,13 +28,14 @@ Something wrong? [Troubleshooting and FAQ](TROUBLESHOOTING.md). Running the team
 
 Get the app from the [README](../README.md). On an iPhone or iPad, [add the website to your Home Screen](../SETUP.md#install-on-iphone-or-ipad).
 
-The first screen has three ways in:
+The first screen has four ways in, and **Guides** at the top right opens these guides:
 
 - **Sign in to your team**: you have an account and you're on a new device. Pick your program, enter your team number, then sign in.
 - **New to the team?**: you're new. Paste the join code from your admin, or tap **Scan QR** and scan the team's QR code. The join link does the same.
 - **Set up a new team**: one person per team, once. See the [team setup guide](../SETUP.md).
+- **Just looking?**: **Try the demo** opens a sample team. Nothing you change there is saved.
 
-<img src="how-to/welcome.png" alt="The first screen: sign in, join a team, or set up a new team" width="640">
+<img src="how-to/welcome.png" alt="The first screen: sign in, join a team, set up a new team, or try the demo" width="640">
 
 After joining, enter your name (shown in the change log), email and a password, tick the privacy policy box and tap **Create account**. Open the link in the email you get; the app carries on by itself. Next time, just **Sign in**.
 
@@ -54,21 +55,22 @@ A new team's inventory starts with **Add your first parts** and buttons to add a
 
 <img src="how-to/desktop-tour.png" alt="The inventory on a computer, with numbered buttons" width="800">
 
-1. **List picker.** Switch between inventories, projects and packing lists, or make a new one.
-2. **Rename or delete** the inventory, project or list you're looking at.
-3. **Scan.** Scan a QR label to open that bin or part, or a supplier package barcode to find or add that part. A part you already have opens with big **−** and **+** buttons, so taking one or putting some back is two taps; **Edit part** opens everything else.
-4. **☰ menu.** Orders, Make list, Locations, Change log, Trash, Export backup, Restore backup, Team, Report bug, Request feature, Pain and suffering mode and Sign out.
-5. **Search** by name, part number, barcode, supplier, location, category, condition, material or notes. Each word can match anywhere, so `m4 screw` finds *M4 x 8mm socket head screw*.
-6. **Filters.** Filter, sort and group the list.
-7. **⋯ menu.** Select parts, Print QR labels, Print inventory, Export CSV and Import spreadsheet.
-8. **Add part.**
-9. **− and +** change the quantity by one.
-10. **Add to** puts the part in a project or packing list. **In use** shows how many are free, with a chip for each project using the part. Tap a chip to open that project.
-11. **Badges** (square, with an outline) flag parts that are **Low stock**, **to order** (on the order list), **on order** (ordered), **not started** and **in progress** (on the make list), how the team makes it (like **3D printed**), used, damaged or broken. The round chips next to them are the part's tags; click one to show only parts with that tag.
+1. **App menu.** The cube switches to the other FTC Ultimate apps, Competition and Design.
+2. **Tabs.** Inventories, Orders, Make list and Locations.
+3. **List picker.** Switch between inventories, projects and packing lists, or make a new one. The **⋯** beside each one renames or deletes it.
+4. **Scan.** Scan a QR label to open that bin or part, or a supplier package barcode to find or add that part. A part you already have opens with big **−** and **+** buttons, so taking one or putting some back is two taps; **Edit part** opens everything else.
+5. **☰ menu.** Change log, Trash, Export backup, Restore backup, Team, Report bug, Request feature, What’s new, Help, Pain and suffering mode and Sign out.
+6. **Search** by name, part number, barcode, supplier, location, category, condition, material or notes. Each word can match anywhere, so `m4 screw` finds *M4 x 8mm socket head screw*.
+7. **Filters.** Filter, sort and group the list.
+8. **⋯ menu.** Select parts, Print QR labels, Print inventory, Export CSV and Import spreadsheet.
+9. **Add part.**
+10. **− and +** change the quantity by one.
+11. **Add to** puts the part in a project or packing list. **In use** shows how many are free, with a chip for each project using the part. Tap a chip to open that project.
+12. **Badges** (square, with an outline) flag parts that are **Low stock**, **to order** (on the order list), **on order** (ordered), **not started** and **in progress** (on the make list), how the team makes it (like **3D printed**), damaged or broken. The round chips next to them are the part's tags; click one to show only parts with that tag.
 
 Click a part to open and edit it. On a computer, click a column heading to sort, and again to reverse.
 
-On a phone, each part is a card. **+ Add part** floats at the bottom right.
+On a computer, **Add another part** sits under the last part too. On a phone, each part is a card, the tabs sit along the bottom, and **+ Add part** floats above them.
 
 <p>
   <img src="how-to/phone-inventory.png" alt="The inventory on a phone" width="220">
@@ -125,7 +127,7 @@ The Filters button shows how many are on. **Reset filters** clears them.
 
 ## 5. Locations and QR labels
 
-Your team has one list of locations (bins, shelves, drawers). **☰ → Locations** adds, renames and deletes them (only empty ones) and prints a bin's label. **+ New location…** in a part's Location list opens the same boxes, so a grid can be made right there.
+Your team has one list of locations (bins, shelves, drawers). The **Locations** tab adds, renames and deletes them (only empty ones) and prints a bin's label. **+ New location…** in a part's Location list opens the same boxes, so a grid can be made right there.
 
 <img src="how-to/locations.png" alt="The Locations list, with + Add location and + Add grid" width="640">
 
@@ -135,7 +137,7 @@ For a cabinet of small drawers or a shelf of bins, tap **+ Add grid**, type a na
 
 In a part's dialog, pick the grid location, then tap the part's spot. In the list, the part shows its spot by its location. Tap that spot, or **Find part** in the part's dialog or after scanning its label, to see the grid with it highlighted. Tapping any spot in a grid lists what's in it.
 
-<img src="how-to/find-part.png" alt="Find part: the Hardware drawers grid with spot B3 highlighted" width="800">
+<img src="how-to/find-part.png" alt="Find part: the Hardware drawers grid with spot C12 highlighted" width="800">
 
 **⋯ → Print QR labels** prints labels for bins and parts. Scanning one with **Scan** or any phone camera opens that bin or part, ready to take one with **−**.
 
@@ -186,9 +188,9 @@ In the inventory, **Add to** on a part sends it to a project or packing list.
 
 ## 7. Order list and make list
 
-Open **☰ → Orders** to track parts you need, have ordered, and got. The list has three tabs: **To order**, **Ordered** and **Arrived**.
+Open the **Orders** tab to track parts you need, have ordered, and got. The list has three tabs: **To order**, **Ordered** and **Arrived**.
 
-<img src="how-to/orders.png" alt="The order list" width="440">
+<img src="how-to/orders.png" alt="The order list" width="640">
 
 - On **To order**, tap **+ Add item**, then search the parts catalog, pick a part you have, or type any item with your own link. A supported part number fills in the rest. Link and notes are optional. New orders go under **To order**.
 - New items appear in Main Inventory right away as **to order**, so projects and packing lists can use them early.
@@ -199,9 +201,9 @@ Open **☰ → Orders** to track parts you need, have ordered, and got. The list
 
 ### Make list
 
-**☰ → Make list** tracks parts the team makes: 3D prints, CNC and laser cut parts. Tabs: **Not started**, **In progress** and **Complete**.
+The **Make list** tab tracks parts the team makes: 3D prints, CNC and laser cut parts. Tabs: **Not started**, **In progress** and **Complete**.
 
-<img src="how-to/make-list.png" alt="The make list" width="440">
+<img src="how-to/make-list.png" alt="The make list" width="640">
 
 - **+ Add part to make**: pick a part the team makes, or type a new one with how it's made, material and file link. A new one appears in Main Inventory with 0 in stock.
 - **Make more** in a made part's dialog puts it on the list too.

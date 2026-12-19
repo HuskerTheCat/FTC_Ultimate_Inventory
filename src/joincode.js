@@ -37,6 +37,8 @@ async function fetchJoinInfo(projectId) {
   const response = await fetch(`${host}/v1/projects/${projectId}/databases/(default)/documents/join/info`);
   if (!response.ok) throw new Error('No team found. Ask your team admin for the join code.');
   const { fields } = await response.json();
+  // Blanked when the team was deleted (closeJoinInfo in firebase.js).
+  if (!fields.apiKey?.stringValue) throw Object.assign(new Error('This team was deleted.'), { code: 'team-deleted' });
   return Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, value.stringValue]));
 }
 

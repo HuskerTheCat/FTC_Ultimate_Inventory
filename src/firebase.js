@@ -6,7 +6,7 @@ import {
 import {
   initializeFirestore, connectFirestoreEmulator, persistentLocalCache, persistentMultipleTabManager, terminate, clearIndexedDbPersistence,
   doc, getDoc, getDocFromServer, getDocs, setDoc, addDoc, updateDoc, deleteDoc, collection, query, where, orderBy, limit, onSnapshot,
-  increment, serverTimestamp, writeBatch, deleteField,
+  increment, serverTimestamp, writeBatch, deleteField, disableNetwork, enableNetwork,
 } from 'firebase/firestore';
 
 let auth;
@@ -23,6 +23,10 @@ export function connect(config) {
     connectFirestoreEmulator(db, '127.0.0.1', 8080);
   }
 }
+
+// Pull to refresh: drops the connection to the server and makes a new one, so every list is fetched fresh. Changes not sent
+// yet are kept on this device and go out once it's back.
+export const reconnect = () => disableNetwork(db).then(() => enableNetwork(db));
 
 export const watchUser = (callback) => onAuthStateChanged(auth, callback);
 export const signIn = (email, password) => signInWithEmailAndPassword(auth, email, password);
@@ -48,7 +52,7 @@ export async function clearDeviceData() {
 // everyone else joins with the secret from their join code, which the security rules verify.
 // Signing in by team number brings no secret, so only existing members get in that way.
 // Joining needs the privacy policy accepted, even with an account that already exists.
-// Returns true when this call created the team.
+// Returns 'created' when this call created the team, 'joined' when it added this user to it, and false for someone already on it.
 export async function ensureMembership(user, connection, name, acceptedPrivacy) {
   const memberRef = doc(db, 'members', user.uid);
   if (await isMember(memberRef)) return false;
@@ -58,7 +62,7 @@ export async function ensureMembership(user, connection, name, acceptedPrivacy) 
   if (!user.emailVerified) throw Object.assign(new Error('Confirm your email to join.'), { code: 'unverified' });
   const created = connection.role === 'owner' && await createTeam(user, connection);
   await setDoc(memberRef, { email: user.email, name, secret: connection.secret, joinedAt: serverTimestamp() });
-  return created;
+  return created ? 'created' : 'joined';
 }
 
 async function createTeam(user, connection) {
@@ -312,6 +316,9 @@ export const setTeamSecret = (secret) => updateDoc(doc(db, 'team', 'info'), { se
 
 // Public, so a short join code can find the team: holds no secret, only what the app needs to start Firebase.
 export const setJoinInfo = ({ apiKey, authDomain, appId }, name) => setDoc(doc(db, 'join', 'info'), { apiKey, authDomain, appId, name });
+// A deleted team blanks it, so join codes and sign-in by number can't find the team any more (see findTeam in joincode.js).
+// The rules don't let the owner delete it, only write it.
+export const closeJoinInfo = () => setJoinInfo({ apiKey: '', authDomain: '', appId: '' }, '');
 
 export const watchMembers = (callback, onError) =>
   onSnapshot(collection(db, 'members'), (snap) => callback(snap.docs.map((d) => ({ uid: d.id, email: d.data().email, name: d.data().name }))), onError);

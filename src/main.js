@@ -8,8 +8,9 @@ import { toCsv, parseCsv } from './csv.js';
 import { BACKUP_COLLECTIONS, makeBackup, readBackup } from './backup.js';
 import { startStatusBanners, checkRules } from './status.js';
 import { hasUnseenNews, whatsNewHtml } from './whatsnew.js';
-import { RULES, consolePage, AUTH_PAGE, RULES_PAGE, AUTH_OFF_CODES, setupProblems } from './setup.js';
+import { RULES, consolePage, AUTH_PAGE, RULES_PAGE, AUTH_OFF_CODES, authProblem, databaseProblem } from './setup.js';
 import { CUBE, morphCube } from './cube.js';
+import { KITS } from './kits.js';
 import { openApp, prefetchApps } from './switching.js';
 import { PROGRAMS, recordTeam, recordDeletedTeam, findTeamProject, teamProject, sendBugReport, sendFeatureRequest } from './hub.js';
 
@@ -39,6 +40,10 @@ const lockup = (name, tag = 'h1') => `<div class="lockup">
 // The AGPL license asks anyone hosting a version of the app to offer its source; forks should point this at their own code.
 const SOURCE_URL = 'https://github.com/HuskerTheCat/FTC_Ultimate_Inventory';
 const STORAGE_KEY = 'ftc-inventory-connection';
+// The project ID of a team created on this device whose getting-started checklist isn't done yet.
+const STARTED_KEY = 'ftc-inventory-getting-started';
+// What's typed on Set up a new team, kept for this tab until the team is made.
+const SETUP_DRAFT_KEY = 'ftc-inventory-setup-draft';
 // Opening the app with ?demo runs it on sample data instead of a team's Firebase project (see demo.js).
 const DEMO = new URLSearchParams(location.search).has('demo');
 // Pain and suffering mode is the light theme. The choice is saved on this device only.
@@ -112,6 +117,29 @@ const ICON_SIGNOUT = icon('<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 1
 const ICON_SELECT = icon('<path d="m9 11 3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>');
 const ICON_PRINT = icon('<path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 14h12v8H6z"/>');
 const ICON_PIN = icon('<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/>');
+const ICON_KEYBOARD = icon('<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M18 13h.01M10 13h4M7 16h10"/>');
+const ICON_REFRESH = icon('<path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/>');
+const ICON_SEARCH = icon('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>');
+
+// An empty list's drawing: its icon in a soft blue disc with one faint ring around it. Then what to do, and a button when
+// there's one clear next step: `click` is the selector of the control it presses (see the listener below).
+const EMPTY_RINGS = `<svg class="rings" viewBox="0 0 72 72" aria-hidden="true">
+  <circle cx="36" cy="36" r="35"/>
+  <circle cx="36" cy="36" r="26"/>
+</svg>`;
+const emptyState = (iconSvg, html, button = null) => `<div class="empty-state">
+  <span class="empty-art" aria-hidden="true">${EMPTY_RINGS}${iconSvg}</span>
+  <p>${html}</p>
+  ${button ? `<button type="button" class="secondary accent" data-click="${esc(button.click)}">${button.label}</button>` : ''}
+</div>`;
+// An empty state's button presses the control it names. A closed details (an Add form) opens, and its first field gets the keyboard.
+document.addEventListener('click', (e) => {
+  const selector = e.target.closest('[data-click]')?.dataset.click;
+  const target = selector && document.querySelector(selector);
+  if (!target) return;
+  if (!(target.localName === 'summary' && target.parentElement.open)) target.click();
+  target.closest('details')?.querySelector('input:not([hidden])')?.focus();
+});
 
 // Every project is an inventory (holds its own parts), a project or a packing list (both use parts from inventories).
 const TYPES = {
@@ -170,9 +198,52 @@ const nameByUid = (uid, fallback) => state.members.find((m) => m.uid === uid)?.n
 const sorted = (values) => [...new Set(values)].filter(Boolean).sort((a, b) => a.localeCompare(b));
 const unique = (rows, key) => sorted(rows.map((p) => p[key]));
 const allTags = (rows) => sorted(rows.flatMap((p) => p.tags));
-// Every word of the search has to be in some field or tag, so "m4 screw" finds "M4 x 8mm socket head screw".
-const matches = (part, query) => query.split(/\s+/).filter(Boolean).every((word) =>
-  SEARCH_KEYS.some((key) => String(part[key] ?? '').toLowerCase().includes(word)) || part.tags.some((t) => t.includes(word)));
+// Every word of the search has to be in some field or tag, so "m4 screw" finds "M4 x 8mm socket head screw". A word of 4
+// letters or more also finds a word one typo away (two for 8 or more), or the start of one, so "servoo" still finds servos.
+const matches = (part, query) => {
+  const text = [...SEARCH_KEYS.map((key) => String(part[key] ?? '')), ...part.tags].join(' ').toLowerCase();
+  return query.split(/\s+/).filter(Boolean).every((word) => text.includes(word) || words(text).some((w) => near(word, w)));
+};
+const words = (text) => text.match(/[\p{L}\p{N}]+/gu) ?? [];
+// Whether `typed` is a typo or two away from `word`, or from its start. Both lowercase.
+function near(typed, word) {
+  if (typed.length < 4) return false;
+  const most = typed.length >= 8 ? 2 : 1;
+  return [word, word.slice(0, typed.length)].some((w) => Math.abs(w.length - typed.length) <= most && typos(typed, w) <= most);
+}
+// How many letters to add, drop, change or swap with the next to turn a into b (optimal string alignment distance).
+function typos(a, b) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+    }
+  }
+  return d[a.length][b.length];
+}
+// `text` as HTML with what the search found in it marked: each searched word, or the words a typo away when it isn't there.
+function highlight(text, query) {
+  text = String(text ?? '');
+  const lower = text.toLowerCase();
+  const marked = new Array(text.length).fill(false);
+  for (const word of query.toLowerCase().split(/\s+/).filter(Boolean)) {
+    if (lower.includes(word)) {
+      for (let i = lower.indexOf(word); i >= 0; i = lower.indexOf(word, i + 1)) marked.fill(true, i, i + word.length);
+    } else {
+      for (const m of lower.matchAll(/[\p{L}\p{N}]+/gu)) if (near(word, m[0])) marked.fill(true, m.index, m.index + m[0].length);
+    }
+  }
+  let html = '';
+  for (let i = 0; i < text.length;) {
+    let j = i;
+    while (j < text.length && marked[j] === marked[i]) j++;
+    html += marked[i] ? `<mark>${esc(text.slice(i, j))}</mark>` : esc(text.slice(i, j));
+    i = j;
+  }
+  return html;
+}
 
 // A "/" in a category separates levels, so "Hardware/Screws" also lists (and filters as) "Hardware".
 // Capitalization is ignored, so "electronics" and "Electronics" are one category (the first spelling wins).
@@ -377,6 +448,7 @@ function saveConnection(connection) {
 // is signed in to the team, then the sign-in form (or the inventory) takes over, with no loading screen in between.
 function openNewTeam(connection) {
   if (state.connection) return; // a second click while the first was still finding the team
+  sessionStorage.removeItem(SETUP_DRAFT_KEY);
   saveConnection(connection);
   openTeam();
 }
@@ -391,21 +463,31 @@ function forgetSecret() {
 function forgetConnection() {
   localStorage.removeItem(STORAGE_KEY);
   location.hash = '';
-  location.reload();
+  // Starting over takes a reload. First what's on the screen fades out, leaving its cards, which then glide into the welcome
+  // screen's once it's back (showScreen).
+  const main = app.querySelector(':scope > main');
+  if (!main?.dataset.screen || matchMedia('(prefers-reduced-motion: reduce)').matches) return location.reload();
+  sessionStorage.setItem(SCREEN_IN_KEY, JSON.stringify(screenPlaces(main)));
+  const content = [...main.children].flatMap((el) => (el.matches('.card[data-glide]') ? [...el.children] : el.matches('.guides-link') ? [] : [el]));
+  const fades = content.map((el) => el.animate([{ opacity: 1 }, { opacity: 0, transform: 'translateY(-4px)' }], { duration: 120, easing: 'ease-in', fill: 'forwards' }));
+  Promise.all(fades.map((fade) => fade.finished)).then(() => location.reload());
 }
+const SCREEN_IN_KEY = 'ftc-inventory-screen-in';
 
 // ---------- screens ----------
 
-// Grey placeholder rows shaped like part rows, shown until the inventory arrives.
+// Grey placeholder rows built like part rows (rowHtml), with the same cells and controls, so nothing jumps when the parts
+// arrive: photo, name and a tag, the − count + stepper, Add to, and on phones the card's location and part # lines.
 const skeletonRows = () => [70, 45, 60, 80, 50, 65].map((width) => `
   <tr class="loading" aria-hidden="true">
     <td class="name"><div class="with-photo">
       <div class="skeleton row-photo"></div>
-      <div><div class="skeleton line" style="width: ${width}%"></div><div class="tags"><div class="skeleton pill"></div><div class="skeleton pill"></div></div></div>
+      <div><div class="skeleton line" style="width: ${width * 2}px; max-width: 100%"></div><div class="tags"><div class="skeleton pill"></div></div></div>
     </div></td>
-    <td data-label="Part #"><div class="skeleton"></div></td>
-    <td data-label="Qty" class="qty"><div class="skeleton"></div></td>
-    <td data-label="In use"><div class="skeleton"></div></td>
+    <td class="card-meta"><span><div class="skeleton" style="width: ${width + 10}%"></div></span><span><div class="skeleton" style="width: 45%"></div></span></td>
+    <td data-label="Part #"><div class="skeleton"></div><div class="skeleton short"></div></td>
+    <td data-label="Qty" class="qty"><span class="skeleton step"></span><span class="skeleton count"></span><span class="skeleton step"></span></td>
+    <td data-label="In use"><div class="skeleton add-to"></div></td>
     <td data-label="Location"><div class="skeleton"></div></td>
     <td data-label="Supplier"><div class="skeleton"></div></td>
     <td data-label="Category"><div class="skeleton"></div></td>
@@ -451,11 +533,11 @@ const teamFields = () => `
 const joinCodeFrom = (text) => new URLSearchParams(text.split('#')[1]).get('join') ?? text;
 
 function renderWelcome() {
-  app.innerHTML = `
+  showScreen('welcome', `
     <main class="center wide">
       ${lockup('FTC Ultimate')}
       <p id="error" class="error" role="alert" popover="manual"></p>
-      <div class="card split">
+      <div class="card split" data-glide="team">
         <form id="signin">
           <h2>Sign in to your team</h2>
           ${teamFields()}
@@ -471,7 +553,7 @@ function renderWelcome() {
           </div>
         </form>
       </div>
-      <div class="card">
+      <div class="card" data-glide="setup">
         <h2>Set up a new team</h2>
         <button id="setup" class="secondary">Start setup</button>
       </div>
@@ -481,9 +563,8 @@ function renderWelcome() {
       </div>
       ${GUIDES_LINK}
     </main>
-    <dialog id="dialog"></dialog>`;
+    <dialog id="dialog"></dialog>`);
 
-  wireMenus();
   app.querySelector('#demo').onclick = () => { location.search = 'demo'; };
   app.querySelector('#setup').onclick = renderSetup;
   app.querySelector('#signin').onsubmit = async (e) => {
@@ -523,12 +604,12 @@ function renderWelcome() {
 
 // The setup steps in short, with the details in SETUP.md. Creating the team first checks the Firebase project (see setup.js).
 function renderSetup() {
-  app.innerHTML = `
+  showScreen('setup', `
     <main class="center wide">
       ${lockup('FTC Ultimate', 'div')}
       <h1>Set up a new team</h1>
       <p id="error" class="error" role="alert" popover="manual"></p>
-      <div class="card">
+      <div class="card" data-glide="setup">
         <ol class="steps">
           <li>Create a free project at <a href="https://console.firebase.google.com" target="_blank" rel="noopener">console.firebase.google.com</a>.</li>
           <li>In Authentication, turn on <strong>Email/Password</strong> sign-in.</li>
@@ -538,59 +619,173 @@ function renderSetup() {
         </ol>
         <p class="muted small"><a href="${SETUP_URL}" target="_blank" rel="noopener">Detailed setup steps</a></p>
       </div>
-      <form id="create" class="card">
+      <form id="create" class="card" data-glide="team">
         <h2>Create your team</h2>
         <input name="teamName" required maxlength="200" placeholder="Team name, e.g. 12345 Example Team" />
         ${teamFields()}
         <textarea name="config" rows="6" required placeholder="Paste your firebaseConfig here"></textarea>
-        <ul id="problems" class="problems" hidden></ul>
+        <p id="config-note" class="field-note" role="status" hidden></p>
+        <ul id="checks" class="checks" aria-live="polite" hidden></ul>
         <button>Create team</button>
       </form>
       <button id="back" class="link">Back</button>
       ${GUIDES_LINK}
-    </main>`;
+    </main>`);
 
   copyButton(app.querySelector('#copy-rules'), RULES);
-  app.querySelector('#back').onclick = renderWelcome;
   const form = app.querySelector('#create');
-  const list = app.querySelector('#problems');
+  app.querySelector('#back').onclick = () => {
+    clearInterval(form.recheck);
+    sessionStorage.removeItem(SETUP_DRAFT_KEY);
+    renderWelcome();
+  };
+  // The logo shows the team name as it's typed, the way the team's own screens will, so it slides straight on to the sign-in.
+  const logoName = app.querySelector('.lockup .name');
+  form.teamName.oninput = () => { logoName.textContent = form.teamName.value.trim() || 'FTC Ultimate'; };
+  const list = app.querySelector('#checks');
+  const note = app.querySelector('#config-note');
+  // A pasted config is read straight away: green with its project, or red with what's missing. Checking it against Firebase
+  // waits for Create team. Any change hides the last check's ticks, which no longer match.
+  form.config.oninput = () => {
+    clearInterval(form.recheck);
+    list.hidden = true;
+    const text = form.config.value.trim();
+    note.hidden = !text;
+    if (!text) return;
+    try {
+      note.innerHTML = `${ICON_TICK}<span>Found project <strong>${esc(parseFirebaseConfig(text).projectId)}</strong></span>`;
+      note.classList.add('ok');
+    } catch (error) {
+      note.textContent = error.message;
+      note.classList.remove('ok');
+    }
+  };
+  // What's typed stays until the team is made, through a refresh or a trip to the Firebase console in this tab (see start).
+  const fields = ['teamName', 'program', 'teamNumber', 'config'];
+  const draft = JSON.parse(sessionStorage.getItem(SETUP_DRAFT_KEY) ?? 'null');
+  if (draft) {
+    for (const name of fields) form[name].value = draft[name] ?? '';
+    form.teamName.oninput();
+    form.config.oninput();
+  }
+  form.addEventListener('input', () => sessionStorage.setItem(SETUP_DRAFT_KEY, JSON.stringify(Object.fromEntries(fields.map((name) => [name, form[name].value])))));
   form.onsubmit = async (e) => {
     e.preventDefault();
+    clearInterval(form.recheck);
     const button = e.submitter;
     button.disabled = true;
     button.textContent = 'Checking your Firebase project…';
+    let creating = false;
     try {
       const config = parseFirebaseConfig(form.config.value);
-      const problems = await setupProblems(config);
-      list.hidden = !problems.length;
-      list.innerHTML = problems.map(({ step, text, page, existingTeam }) => `<li>
-        ${step ? `<strong>Step ${step}:</strong> ` : ''}${esc(text)}
-        ${page ? `<a href="${esc(consolePage(config.projectId, page))}" target="_blank" rel="noopener">Fix it in Firebase</a>` : ''}
-        ${existingTeam ? '<button type="button" id="signin-existing" class="link inline">Sign in to it</button>' : ''}
-      </li>`).join('') + (problems.some((problem) => problem.step) ? '<li class="muted">Then click Create team again.</li>' : '');
+      note.hidden = true; // the first tick says the same
       const team = { program: form.program.value, teamNumber: Number(form.teamNumber.value) };
+      const problems = await runSetupChecks(list, config);
+      if (problems.some((problem) => problem.step)) recheckSetup(form, config, problems, button);
       const signInExisting = list.querySelector('#signin-existing');
-      if (signInExisting) signInExisting.onclick = () => findTeam(config.projectId).then((found) => openNewTeam({ ...found, ...team, role: 'member' })).catch(showError);
-      if (!problems.length) openNewTeam({ config, secret: newSecret(), teamName: form.teamName.value.trim(), ...team, role: 'owner' });
+      if (signInExisting) signInExisting.onclick = () => (signInExisting.hasAttribute('data-deleted')
+        // Its join info was blanked, so the pasted config opens it; the admin's sign-in puts the join info back (see openTeam).
+        ? openNewTeam({ config, teamName: form.teamName.value.trim() || 'Your team', ...team, role: 'owner', restoring: true })
+        : findTeam(config.projectId).then((found) => openNewTeam({ ...found, ...team, role: 'member' })).catch(showError));
+      if (problems.length) return;
+      // Every step ticked: the ticks pulse in a wave and there's a moment to see them all green, then on to the admin account.
+      creating = true;
+      list.classList.add('all-ok');
+      button.textContent = 'Creating your team…';
+      await pause(900);
+      openNewTeam({ config, secret: newSecret(), teamName: form.teamName.value.trim(), ...team, role: 'owner' });
     } catch (error) {
+      list.hidden = true;
       showError(error);
     } finally {
-      button.disabled = false;
-      button.textContent = 'Create team';
+      if (!creating) {
+        button.disabled = false;
+        button.textContent = 'Create team';
+      }
     }
   };
+}
+
+const ICON_TICK = '<svg class="tick-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M5.5 10.5l3 3 6-7" /></svg>';
+const ICON_CROSS = '<svg class="tick-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M6.5 6.5l7 7M13.5 6.5l-7 7" /></svg>';
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : ms));
+
+// The setup steps Create team checks, in order. A step after a failed one in the same check can't be known yet.
+const SETUP_CHECKS = [
+  { name: 'project', waiting: 'Finding your Firebase project', done: (config) => `Found project <strong>${esc(config.projectId)}</strong>`, later: '' },
+  { name: 'auth', waiting: 'Checking Email/Password sign-in', done: () => 'Email/Password sign-in is on', later: 'Email/Password sign-in: checked once the project is found' },
+  { name: 'database', waiting: 'Looking for the Firestore database', done: () => 'Firestore database is ready', later: '' },
+  { name: 'rules', waiting: 'Checking the rules', done: () => 'The app’s rules are published', later: 'The app’s rules: checked once there’s a database' },
+];
+
+// Shows each setup step with a spinner, then ticks them off in order as Firebase answers, a beat apart so each one is seen.
+// Resolves with the problems found (empty when the project is ready).
+async function runSetupChecks(list, config) {
+  list.innerHTML = SETUP_CHECKS.map(({ name, waiting }) => `<li data-check="${name}" data-state="wait"><span class="tick"></span><span>${waiting}…</span></li>`).join('');
+  list.classList.remove('all-ok');
+  list.hidden = false;
+  const auth = authProblem(config);
+  const database = databaseProblem(config.projectId);
+  // A failure is thrown where it's awaited; this keeps the other check's from going unhandled meanwhile.
+  [auth, database].forEach((check) => check.catch(() => {}));
+  const start = performance.now();
+  const problems = [];
+  for (const [i, check] of SETUP_CHECKS.entries()) {
+    const problem = await (i < 2 ? auth : database);
+    await pause(start + 500 + i * 450 - performance.now());
+    const row = list.querySelector(`[data-check="${check.name}"]`);
+    const before = problem && SETUP_CHECKS.findIndex((c) => c.name === problem.check) < i;
+    const state = !problem || (problem.check !== check.name && !before) ? 'ok' : before ? 'later' : problem.existingTeam ? 'team' : 'bad';
+    row.dataset.state = state;
+    if (state === 'bad' || state === 'team') problems.push(problem);
+    row.innerHTML = `<span class="tick">${state === 'ok' || state === 'team' ? ICON_TICK : state === 'bad' ? ICON_CROSS : ''}</span><span>${
+      state === 'ok' ? check.done(config)
+        : state === 'later' ? check.later
+          : `${problem.step ? `<strong>Step ${problem.step}:</strong> ` : ''}${esc(problem.text)}
+            ${problem.page ? `<a href="${esc(consolePage(config.projectId, problem.page))}" target="_blank" rel="noopener">Fix it in Firebase</a>` : ''}
+            ${problem.existingTeam ? `<button type="button" id="signin-existing" class="link inline"${problem.deleted ? ' data-deleted' : ''}>${problem.deleted ? 'Bring it back (its admin)' : 'Sign in to it'}</button>` : ''}`}</span>`;
+  }
+  if (problems.some((problem) => problem.step)) list.insertAdjacentHTML('beforeend', '<li class="muted again">Fix the steps in red. They’re checked again every few seconds, so this list updates by itself.</li>');
+  return problems;
+}
+
+const RECHECK_MS = 5000;
+
+// While a step is red, the setup is checked again quietly every few seconds. Once Firebase answers differently (a step was fixed,
+// or a new database or rules finally show up), the checks run again on screen, and go on to make the team if all pass.
+function recheckSetup(form, config, problems, button) {
+  const key = (list) => list.map((problem) => problem.text).join('\n');
+  const was = key(problems);
+  let busy = false;
+  clearInterval(form.recheck);
+  form.recheck = setInterval(async () => {
+    if (!form.isConnected) return clearInterval(form.recheck);
+    if (document.hidden || busy) return;
+    busy = true;
+    try {
+      const now = (await Promise.all([authProblem(config), databaseProblem(config.projectId)])).filter(Boolean);
+      if (form.isConnected && !button.disabled && key(now) !== was) {
+        clearInterval(form.recheck);
+        form.requestSubmit(button);
+      }
+    } catch {
+      // Offline for a moment: the next check tries again.
+    } finally {
+      busy = false;
+    }
+  }, RECHECK_MS);
 }
 
 function renderSignIn() {
   const owner = state.connection.role === 'owner';
   // Signing in by team number brings no join code, so there's no account to create.
   const canJoin = Boolean(state.connection.secret);
-  app.innerHTML = `
+  showScreen('signin', `
     <main class="center">
       ${lockup(esc(state.connection.teamName))}
       <p class="muted">${!canJoin ? 'Sign in with your email and password.' : owner ? 'Create the admin account for your team.' : 'Sign in, or create an account if this is your first time.'}</p>
       <p id="error" class="error" role="alert" popover="manual"></p>
-      <form id="auth" class="card">
+      <form id="auth" class="card" data-glide="team">
         ${canJoin ? '<input name="username" maxlength="40" autocomplete="nickname" placeholder="Your name (for new accounts)" />' : ''}
         <input name="email" type="email" required autocomplete="email" placeholder="Email" />
         <div class="password">
@@ -606,7 +801,7 @@ function renderSignIn() {
       </form>
       <button id="switch" class="link">Use a different team</button>
       ${GUIDES_LINK}
-    </main>`;
+    </main>`);
   if (state.signInError) showError(state.signInError);
   state.signInError = null;
 
@@ -655,19 +850,19 @@ const VERIFY_CHECK_MS = 3000;
 // Shown to someone joining with an email they haven't confirmed yet. Members who already joined never see it.
 // Checks every few seconds while the app is on screen, and moves on by itself once the link is opened.
 function renderVerify(user, onVerified) {
-  app.innerHTML = `
+  showScreen('verify', `
     <main id="verify" class="center">
       ${lockup('FTC Ultimate', 'div')}
       <h1>Check your email</h1>
       <p>We sent a link to <strong class="email">${esc(user.email)}</strong>. Open it to confirm it’s your email. This screen moves on by itself once you have.</p>
       <p class="muted">Not there? Check your spam or junk folder.</p>
       <p id="error" class="error" role="alert" popover="manual"></p>
-      <div class="card">
+      <div class="card" data-glide="team">
         <button id="resend" class="secondary">Send it again</button>
       </div>
       <button id="different" class="link">Use a different email</button>
       ${GUIDES_LINK}
-    </main>`;
+    </main>`);
   let checking = false;
   const timer = setInterval(async () => {
     if (!app.querySelector('#verify')) return clearInterval(timer);
@@ -676,6 +871,13 @@ function renderVerify(user, onVerified) {
     try {
       if (await fb.checkVerified(user)) {
         clearInterval(timer);
+        // A moment to see it worked before the team opens.
+        const main = app.querySelector('#verify');
+        main.classList.add('confirmed');
+        main.querySelector('h1').innerHTML = `<span class="done-tick">${ICON_TICK}</span>Email confirmed`;
+        main.querySelector('p').textContent = `Thanks! Taking you to ${state.connection.teamName}…`;
+        main.querySelectorAll('#resend, #different').forEach((button) => { button.disabled = true; });
+        await pause(1400);
         onVerified();
       }
     } catch (error) {
@@ -693,6 +895,120 @@ function renderVerify(user, onVerified) {
     }
   };
   app.querySelector('#different').onclick = () => fb.logOut();
+}
+
+// The first time someone is on the team, over the inventory: the cube builds itself with a burst, then the team's name.
+// The admin who just created the team gets its first steps; someone who just joined is welcomed by name.
+function showArrival(kind, name) {
+  const created = kind === 'created';
+  const teammates = () => {
+    const others = state.members.filter((m) => m.uid !== state.user.uid).length;
+    return !others ? '' : others === 1 ? '1 teammate is already here.' : `${others} teammates are already here.`;
+  };
+  const dialog = Object.assign(document.createElement('dialog'), { className: 'arrival' });
+  dialog.innerHTML = `
+    <form method="dialog" class="card">
+      <div class="arrival-cube" aria-hidden="true">${CUBE}${'<i></i>'.repeat(12)}</div>
+      <p class="eyebrow">${created ? 'Team created' : 'You’re in'}</p>
+      <h2>${created ? esc(state.connection.teamName) : `Welcome to the team, ${esc(name)}`}</h2>
+      ${created ? `<p class="muted">You’re the admin. Teammates can scan this to join:</p>
+        <div class="arrival-qr"><canvas width="240" height="240" aria-label="Join QR code"></canvas></div>
+        <div class="arrival-steps">
+          <button type="button" id="arrival-link" disabled>Copy join link</button>
+          <button value='[data-tab="locations"]' class="secondary">Add locations</button>
+          <button value="#add" class="secondary">${ICON_PLUS}<span>Add parts</span></button>
+        </div>
+        <button value="" class="link">Look around first</button>`
+    : `<p class="muted">You’re on <strong>${esc(state.connection.teamName)}</strong>.<span class="teammates"> ${teammates()}</span></p>
+        <button value="">Let’s go</button>
+        <button value="tour" class="secondary">Take a quick tour</button>`}
+    </form>`;
+  // The join QR, big enough to scan from across the table. The join code's secret comes from the team, since this device
+  // has already forgotten the one it was set up with (see forgetSecret).
+  if (created) fb.getTeam().then(async (team) => {
+    const link = `${WEB_URL}#join=${encodeJoinCode({ projectId: state.connection.config.projectId, secret: team.secret })}`;
+    await QRCode.toCanvas(dialog.querySelector('canvas'), link, { width: 240, margin: 2 });
+    const copy = dialog.querySelector('#arrival-link');
+    copyButton(copy, link);
+    copy.disabled = false;
+  }).catch(showError);
+  dialog.querySelectorAll('.arrival-cube i').forEach((dot, i) => dot.style.setProperty('--a', `${i * 30}deg`));
+  app.append(dialog);
+  // The count fills in once the team's members arrive.
+  state.onMembersChange = () => { const span = dialog.querySelector('.teammates'); if (span) span.textContent = ` ${teammates()}`; };
+  dialog.addEventListener('close', () => {
+    state.onMembersChange = null;
+    const next = dialog.returnValue;
+    // After its closing fade has copied it (see fadeClosedDialog), so the next dialog opens over the inventory.
+    setTimeout(() => dialog.remove());
+    if (next === 'tour') startTour();
+    else if (next) app.querySelector(next)?.click();
+  }, { once: true });
+  dialog.showModal();
+}
+
+// A new member's quick tour: a spotlight moves over each main control in turn, with a line about it.
+const TOUR = [
+  ['#search', 'Search', 'Find any part by its name, part number or tag.'],
+  ['#add', 'Add part', 'Add a part to the inventory. Pick it from the built-in catalog of FTC parts, or type your own.'],
+  ['#scan', 'Scan', 'Scan a part’s QR label or a package’s barcode to jump straight to it.'],
+  ['.tabs', 'Tabs', 'Switch between the inventories, orders, the make list and locations.'],
+  ['#main-menu-toggle', 'Menu', 'Your team, the change log, backups, help and the light theme are in here.'],
+];
+
+function startTour() {
+  // Only what's on screen at this size, so a step never points at nothing.
+  const steps = TOUR.filter(([selector]) => app.querySelector(selector)?.getClientRects().length);
+  if (!steps.length) return;
+  const dialog = Object.assign(document.createElement('dialog'), { className: 'tour' });
+  dialog.innerHTML = `
+    <div class="tour-spot" aria-hidden="true"></div>
+    <form method="dialog" class="tour-bubble card">
+      <p class="eyebrow"></p>
+      <h2></h2>
+      <p class="tour-text"></p>
+      <div class="tour-actions">
+        <button value="skip" class="link">Skip tour</button>
+        <button type="button" id="tour-back" class="secondary">Back</button>
+        <button type="button" id="tour-next">Next</button>
+      </div>
+    </form>`;
+  app.append(dialog);
+  const spot = dialog.querySelector('.tour-spot');
+  const bubble = dialog.querySelector('.tour-bubble');
+  let at = 0;
+  const place = () => {
+    const target = app.querySelector(steps[at][0]);
+    target.scrollIntoView({ block: 'nearest' });
+    const r = target.getBoundingClientRect();
+    const pad = 6;
+    Object.assign(spot.style, { left: `${r.left - pad}px`, top: `${r.top - pad}px`, width: `${r.width + pad * 2}px`, height: `${r.height + pad * 2}px` });
+    // Below the control when there's room, else above it, kept inside the screen and clear of the spotlight.
+    const gap = 14;
+    const below = r.bottom + pad + gap + bubble.offsetHeight < innerHeight;
+    const left = Math.min(Math.max(12, r.left + r.width / 2 - bubble.offsetWidth / 2), innerWidth - bubble.offsetWidth - 12);
+    Object.assign(bubble.style, { left: `${left}px`, top: `${below ? r.bottom + pad + gap : r.top - pad - gap - bubble.offsetHeight}px` });
+  };
+  const show = () => {
+    const [, title, text] = steps[at];
+    bubble.querySelector('.eyebrow').textContent = `${at + 1} of ${steps.length}`;
+    bubble.querySelector('h2').textContent = title;
+    bubble.querySelector('.tour-text').textContent = text;
+    bubble.querySelector('#tour-back').hidden = at === 0;
+    bubble.querySelector('#tour-next').textContent = at === steps.length - 1 ? 'Done' : 'Next';
+    place();
+    bubble.querySelector('#tour-next').focus();
+  };
+  bubble.querySelector('#tour-next').onclick = () => (at === steps.length - 1 ? dialog.close() : (at++, show()));
+  bubble.querySelector('#tour-back').onclick = () => { at--; show(); };
+  addEventListener('resize', place);
+  dialog.addEventListener('close', () => {
+    removeEventListener('resize', place);
+    setTimeout(() => dialog.remove());
+  }, { once: true });
+  dialog.showModal();
+  show();
+  requestAnimationFrame(() => dialog.classList.add('ready')); // glides from the first step on, not in from the corner
 }
 
 function renderInventory() {
@@ -716,6 +1032,7 @@ function renderInventory() {
             <button id="feature" class="menu-item">${ICON_BULB}Request feature</button>
             <button id="whats-new" class="menu-item">${ICON_MEGAPHONE}What’s new<span class="new-dot" hidden></span></button>
             <a class="menu-item" href="${HELP_URL}" target="_blank" rel="noopener">${ICON_HELP}Help</a>
+            <button id="shortcuts" class="menu-item keyboard-only">${ICON_KEYBOARD}Keyboard shortcuts</button>
             <hr />
             <button id="theme" class="menu-item" role="switch" aria-checked="${document.documentElement.dataset.theme === 'light'}">${ICON_SUN}Pain and suffering mode<span class="switch" aria-hidden="true"></span></button>
             <button id="signout" class="menu-item">${ICON_SIGNOUT}Sign out</button>
@@ -754,6 +1071,7 @@ function renderInventory() {
         <button id="add" disabled>${ICON_PLUS}<span>Add part</span></button>
       </div>
       <div id="filters" class="filters" hidden>
+        <div id="stats" class="stats" hidden></div>
         <div class="row">
           <span class="muted small">Filter</span>
           <select id="category" aria-label="Filter by category"></select>
@@ -787,20 +1105,36 @@ function renderInventory() {
         <tbody id="rows">${skeletonRows()}</tbody>
       </table>
       <button id="add-more" class="secondary accent" hidden></button>
-      <div id="empty" class="muted center-text" hidden><p></p><button id="show-all" class="link" hidden>Show all parts</button></div>
+      <div id="empty" hidden></div>
       <p id="elsewhere" class="muted center-text" hidden></p>
       <div id="getting-started" class="card getting-started" hidden>
-        <h2>Add your first parts</h2>
-        <div class="row">
-          <button data-start="#add">${ICON_PLUS}<span>Add part</span></button>
-          <button data-start="#scan" class="secondary">Scan a package</button>
-          <button data-start="#import" class="secondary">Import spreadsheet</button>
-          <button data-start='[data-tab="locations"]' class="secondary">Add locations</button>
-          ${DEMO ? '' : '<button data-start="#invite" class="secondary">Invite your team</button>'}
-        </div>
+        <div class="gs-head"><h2>Get your team started</h2><span id="gs-count" class="muted small"></span></div>
+        <div class="gs-bar" aria-hidden="true"><span></span></div>
+        <ul class="checks gs">
+          <li data-step="parts" data-state="todo"><span class="tick"></span><div>
+            <strong>Add your first parts</strong>
+            <div class="row">
+              <button data-start="#add">${ICON_PLUS}<span>Add part</span></button>
+              <button data-start="#scan" class="secondary">Scan a package</button>
+              <button data-start="#import" class="secondary">Import spreadsheet</button>
+              <button id="add-kit" class="secondary">Add a starter kit</button>
+            </div>
+          </div></li>
+          <li data-step="locations" data-state="todo"><span class="tick"></span><div>
+            <strong>Add your locations</strong>
+            <p class="muted small">Bins, shelves and boxes, so everyone knows where parts go.</p>
+            <div class="row"><button data-start='[data-tab="locations"]' class="secondary">Add locations</button></div>
+          </div></li>
+          ${DEMO ? '' : `<li data-step="team" data-state="todo"><span class="tick"></span><div>
+            <strong>Invite your team</strong>
+            <p class="muted small">Teammates join with a code or QR from Team.</p>
+            <div class="row"><button data-start="#invite" class="secondary">${ICON_USERS}<span>Invite your team</span></button></div>
+          </div></li>`}
+        </ul>
+        <p id="gs-done" class="gs-done" hidden><span class="done-tick">${ICON_TICK}</span>You’re all set. Nice work!</p>
       </div>
     </div>
-    <div id="undo" class="toast" role="status" hidden><span></span><button class="link">Undo</button></div>
+    <div id="toasts" class="toasts" role="status"></div>
     <dialog id="dialog"></dialog>
   </main>`;
 
@@ -835,7 +1169,6 @@ function renderInventory() {
   app.querySelector('#made').onchange = (e) => { state.made = e.target.value; renderRows(); };
   app.querySelector('#low').onclick = () => { state.low = !state.low; renderRows(); };
   app.querySelector('#reset-filters').onclick = resetFilters;
-  app.querySelector('#show-all').onclick = resetFilters;
   app.querySelector('#print-labels').onclick = openLabelsDialog;
   app.querySelector('#sort').onchange = (e) => { Object.assign(state, { sort: e.target.value, sortDir: 1 }); renderRows(); };
   app.querySelector('#sort-dir').onclick = () => { state.sortDir = -state.sortDir; renderRows(); };
@@ -862,6 +1195,7 @@ function renderInventory() {
     goal: 'fix your issue', sent: 'Report submitted', send: sendBugReport,
   });
   app.querySelector('#feature').onclick = openFeatureRequest;
+  app.querySelector('#shortcuts').onclick = openShortcuts;
   app.querySelector('#theme').onclick = (e) => {
     const theme = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
     localStorage.setItem(THEME_KEY, theme);
@@ -882,6 +1216,7 @@ function renderInventory() {
     const target = e.target.closest('[data-start]')?.dataset.start;
     if (target) app.querySelector(target).click();
   };
+  app.querySelector('#add-kit').onclick = () => openKitDialog().catch(showError);
   app.querySelector('thead').onclick = (e) => {
     const key = e.target.closest('th')?.querySelector('[data-sort]')?.dataset.sort;
     if (!key) return;
@@ -891,12 +1226,16 @@ function renderInventory() {
   };
   // A photo that can't load (offline) leaves an empty space, so the names stay lined up.
   app.querySelector('#rows').addEventListener('error', (e) => (e.target.style.visibility = 'hidden'), true);
+  wireTouchGestures();
   app.querySelector('#rows').onclick = (e) => {
-    if (e.target.closest('a')) return;
+    if (e.target.closest('a') || performance.now() - swipedAt < 400) return;
     if (e.target.dataset.project) return switchProject(e.target.dataset.project);
     const row = e.target.closest('tr[data-id]');
     if (!row) return;
     if (state.selected) return toggleSelected(row.dataset.id);
+    const goto = e.target.closest('[data-goto]')?.dataset.goto;
+    const orderPart = e.target.closest('[data-order-part]') && state.parts.find((p) => p.id === row.dataset.id);
+    if (goto) return openListTab(...goto.split(':'), orderPart);
     if (e.target.closest('[data-add-to]')) return openAddToDialog(state.parts.find((p) => p.id === row.dataset.id));
     if (e.target.closest('[data-find]')) return findPart(state.parts.find((p) => p.id === row.dataset.id));
     if (e.target.dataset.packed) return setPacked(useOf(state.projectId, row.dataset.id), e.target.checked);
@@ -908,16 +1247,181 @@ function renderInventory() {
     const current = currentProject();
     if (current.source) {
       const use = useOf(current.id, row.dataset.id);
+      if (delta) buzz();
       if (delta) setUse(current.id, use.partId, use.quantity + delta);
       else openUseDialog(use);
     } else {
+      if (delta) buzz();
       if (delta) changeQuantity(state.parts.find((p) => p.id === row.dataset.id), delta);
       else openPartDialog(state.parts.find((p) => p.id === row.dataset.id));
     }
   };
 
+  wirePeek(app.querySelector('#rows'));
   renderRows();
   showTab(TABS.some((tab) => tab.id === localStorage.getItem(TAB_KEY)) ? localStorage.getItem(TAB_KEY) : 'inventories');
+}
+
+// ---------- hover preview ----------
+// On desktops, resting the mouse on a part's name shows a small card beside it: a big photo, where it is, and all its notes.
+const PEEK_DELAY = 450;
+
+function wirePeek(rows) {
+  if (!matchMedia('(hover: hover) and (pointer: fine)').matches) return;
+  const peek = document.getElementById('peek') ?? document.body.appendChild(Object.assign(document.createElement('div'), { id: 'peek', className: 'peek card' }));
+  peek.setAttribute('aria-hidden', 'true');
+  peek.hidden = true;
+  let timer = 0;
+  let shown = null;
+  const hide = () => {
+    clearTimeout(timer);
+    shown = null;
+    peek.hidden = true;
+  };
+  rows.addEventListener('mouseover', (e) => {
+    const cell = e.target.closest('tr[data-id] td.name');
+    const id = cell?.parentElement.dataset.id;
+    if (id === shown) return;
+    hide();
+    if (!cell) return;
+    timer = setTimeout(() => {
+      const part = state.parts.find((p) => p.id === id);
+      const image = part && catalogImage(part.partNumber);
+      if (!part || !cell.isConnected || state.selected || (!image && !part.notes && !placeText(part))) return;
+      shown = id;
+      peek.innerHTML = `${image ? catalogPhoto(image, 'peek-photo') : ''}
+        <strong>${esc(part.name)}</strong>
+        ${placeText(part) ? `<span class="peek-place">${ICON_PIN}${esc(placeText(part))}</span>` : ''}
+        ${part.notes ? `<p class="muted small">${esc(part.notes)}</p>` : ''}`;
+      peek.hidden = false;
+      // Beside the name, or under it when there's no room on the right; never off the bottom of the window.
+      const box = cell.getBoundingClientRect();
+      const room = innerWidth - box.right - 12 >= peek.offsetWidth;
+      const left = room ? box.right + 8 : Math.max(8, box.left);
+      const top = room ? box.top : box.bottom + 6;
+      peek.style.left = `${left}px`;
+      peek.style.top = `${Math.max(8, Math.min(top, innerHeight - peek.offsetHeight - 8))}px`;
+    }, PEEK_DELAY);
+  });
+  rows.addEventListener('mouseleave', hide);
+  // Clicking, scrolling or typing means the person has moved on.
+  for (const type of ['mousedown', 'keydown']) rows.addEventListener(type, hide);
+  addEventListener('scroll', hide, { passive: true });
+}
+
+// ---------- phone gestures ----------
+// A tiny buzz on phones that can (Android; iPhones' browsers ignore it), for +/−, a swipe passing the point where letting go acts, and delete.
+const buzz = (ms = 10) => matchMedia('(pointer: coarse)').matches && navigator.vibrate?.(ms);
+
+// Pulling down from the top of the screen reconnects to the server (fb.reconnect). Swiping a part's card right edits it, left
+// deletes it (after asking, and with Undo). Only on touch screens, and swipes only on an inventory's own parts.
+const PULL_MAX = 88;
+const PULL_GO = 64;
+const SWIPE_GO = 0.35; // of the card's width
+let swipedAt = 0;
+
+function wireTouchGestures() {
+  const main = app.querySelector(':scope > main');
+  main.insertAdjacentHTML('afterbegin', `<div id="pull" class="pull" aria-hidden="true">${ICON_REFRESH}</div>`);
+  const pull = main.querySelector('#pull');
+  let start = null;
+  let row = null;
+  let mode = null; // 'pull' or 'swipe' once the finger has clearly gone one way
+  let dx = 0;
+  let dy = 0;
+  const swipeable = (tr) => tr && !state.selected && !currentProject()?.source && matchMedia('(max-width: 700px)').matches;
+  main.addEventListener('touchstart', (e) => {
+    if (e.touches.length !== 1 || document.querySelector('dialog[open]:not(.tabpage)') || pull.classList.contains('busy')) return (start = null);
+    const touch = e.touches[0];
+    start = { x: touch.clientX, y: touch.clientY, top: scrollY <= 0 };
+    row = e.target.closest('#rows tr[data-id]');
+    mode = null;
+    dx = dy = 0;
+  }, { passive: true });
+  main.addEventListener('touchmove', (e) => {
+    if (!start) return;
+    const touch = e.touches[0];
+    dx = touch.clientX - start.x;
+    dy = touch.clientY - start.y;
+    if (!mode) {
+      if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.5 && swipeable(row)) mode = 'swipe';
+      else if (dy > 12 && dy > Math.abs(dx) && start.top && !e.target.closest('.menu, dialog:not(.tabpage)')) mode = 'pull';
+      else if (Math.abs(dx) > 12 || Math.abs(dy) > 12) return (start = null); // an ordinary scroll
+      else return;
+      if (mode === 'swipe') startSwipe(row);
+    }
+    if (mode === 'pull') {
+      const distance = Math.min(PULL_MAX, dy * 0.5);
+      pull.style.setProperty('--pull', `${distance}px`);
+      pull.style.setProperty('--turn', `${distance * 4}deg`);
+      pull.classList.toggle('ready', distance >= PULL_GO);
+      pull.classList.add('pulling');
+    } else {
+      moveSwipe(row, dx);
+    }
+  }, { passive: true });
+  const end = () => {
+    if (!start || !mode) return (start = null);
+    start = null;
+    if (mode === 'pull') {
+      pull.classList.remove('pulling');
+      if (!pull.classList.contains('ready')) return pull.style.setProperty('--pull', '0px');
+      pull.classList.replace('ready', 'busy');
+      pull.style.setProperty('--pull', `${PULL_GO}px`);
+      // At least long enough to see it spin, so a quick reconnect doesn't look like nothing happened.
+      Promise.all([Promise.resolve(fb.reconnect?.()), new Promise((done) => setTimeout(done, 700))]).catch(showError).finally(() => {
+        pull.classList.remove('busy');
+        pull.style.setProperty('--pull', '0px');
+      });
+      return;
+    }
+    swipedAt = performance.now();
+    const part = state.parts.find((p) => p.id === row.dataset.id);
+    const go = Math.abs(dx) >= row.offsetWidth * SWIPE_GO;
+    endSwipe(row);
+    if (!go || !part) return;
+    if (dx > 0) openPartDialog(part);
+    else askConfirm(deleteMessage(part), 'Delete', { danger: true }).then((yes) => yes && deletePart(part));
+  };
+  main.addEventListener('touchend', end);
+  main.addEventListener('touchcancel', () => {
+    if (mode === 'swipe') endSwipe(row);
+    if (mode === 'pull' && !pull.classList.contains('busy')) pull.style.setProperty('--pull', '0px');
+    pull.classList.remove('pulling', 'ready');
+    start = null;
+  });
+}
+
+// While a card is swiped, what letting go does shows under it: Edit on the left, Delete on the right.
+function startSwipe(row) {
+  row.parentElement.querySelector(':scope > .swipe-under')?.remove();
+  const under = Object.assign(document.createElement('div'), { className: 'swipe-under' });
+  under.innerHTML = `<span class="edit">${ICON_EDIT}Edit</span><span class="delete">Delete${ICON_TRASH}</span>`;
+  Object.assign(under.style, { top: `${row.offsetTop}px`, height: `${row.offsetHeight}px` });
+  row.before(under);
+  row.classList.add('swiping');
+}
+
+const swipeUnder = (row) => (row.previousElementSibling?.matches('.swipe-under') ? row.previousElementSibling : null);
+
+function moveSwipe(row, dx) {
+  const under = swipeUnder(row);
+  row.style.translate = `${dx}px 0`;
+  under?.classList.toggle('left', dx > 0);
+  const ready = Math.abs(dx) >= row.offsetWidth * SWIPE_GO;
+  if (under && ready !== under.classList.contains('ready')) buzz(); // when letting go would now edit or delete, or no longer would
+  under?.classList.toggle('ready', ready);
+}
+
+// The card slides back into place, and what was under it goes once it's there.
+function endSwipe(row) {
+  const under = swipeUnder(row);
+  const from = row.style.translate || '0px 0';
+  row.style.translate = '';
+  row.classList.remove('swiping');
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return under?.remove();
+  const back = row.animate([{ translate: from }, { translate: '0px 0' }], { duration: 220, easing: 'cubic-bezier(0.2, 0.8, 0.3, 1)' });
+  back.finished.then(() => under?.remove(), () => under?.remove());
 }
 
 // Moves the bar under the current tab (desktop). It jumps into place the first time, then slides.
@@ -986,26 +1490,27 @@ function pageCard(page) {
 // go behind the background's lines.)
 function glideCard(container, card, from, timing) {
   const style = getComputedStyle(card);
-  const box = container.getBoundingClientRect();
   const to = card.getBoundingClientRect();
   const ghost = document.createElement('div');
+  ghost.style.position = 'absolute';
+  card.glide?.(); // a quick second switch starts over
+  container.prepend(ghost);
+  // Placed against whatever it's positioned in, so nothing else on the screen (like the Guides link) moves meanwhile.
+  const anchor = ghost.offsetParent;
+  const box = anchor && getComputedStyle(anchor).position !== 'static' ? anchor.getBoundingClientRect() : { top: -scrollY, left: -scrollX };
   Object.assign(ghost.style, { position: 'absolute', top: '0', left: `${to.left - box.left}px`, width: `${to.width}px`,
     background: style.backgroundColor, borderRadius: style.borderRadius, boxShadow: style.boxShadow, pointerEvents: 'none' });
-  container.glide?.();
-  container.style.position = 'relative';
-  container.prepend(ghost);
   Object.assign(card.style, { background: 'transparent', boxShadow: 'none', position: 'relative', zIndex: '1' });
   const fromBottom = Math.min(from.bottom, innerHeight);
   const glide = ghost.animate([
-    { transform: `translateY(${from.top - box.top}px)`, height: `${fromBottom - from.top}px` },
-    { transform: `translateY(${to.top - box.top}px)`, height: `${to.height}px` }], timing);
-  container.glide = () => {
-    container.glide = null;
+    { transform: `translate(${from.left - to.left}px, ${from.top - box.top}px)`, width: `${from.width}px`, height: `${fromBottom - from.top}px` },
+    { transform: `translate(0, ${to.top - box.top}px)`, width: `${to.width}px`, height: `${to.height}px` }], timing);
+  card.glide = () => {
+    card.glide = null;
     ghost.remove();
-    container.style.position = '';
     Object.assign(card.style, { background: '', boxShadow: '', position: '', zIndex: '' });
   };
-  const done = () => { if (ghost.isConnected) container.glide?.(); };
+  const done = () => { if (ghost.isConnected) card.glide?.(); };
   glide.finished.then(done, done);
 }
 
@@ -1031,6 +1536,115 @@ function leaveTab(id, show) {
   leaveTab.fades = [...pageContent(page)].map((el) => el.animate([{ opacity: 1 }, { opacity: 0, transform: 'translateY(-4px)' }],
     { duration: 120, easing: 'ease-in', fill: 'forwards' }));
   leaveTab.timer = setTimeout(switchNow, 120);
+}
+
+// The first screens (welcome, setup, sign-in, email check) change the way tabs do: the old screen fades out, its cards
+// glide to the new one's places and sizes, and the new screen's pieces settle in. The logo, when it's the same, slides over.
+// Across a reload (Use a different team), where the old screen was comes from sessionStorage (see forgetConnection).
+function showScreen(name, html) {
+  const old = app.querySelector(':scope > main');
+  const saved = old ? null : JSON.parse(sessionStorage.getItem(SCREEN_IN_KEY) ?? 'null');
+  sessionStorage.removeItem(SCREEN_IN_KEY);
+  const before = old ? screenPlaces(old) : saved;
+  const moving = before && before.name !== name && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const copy = old && moving ? fadingCopy(old) : null;
+  app.innerHTML = html;
+  const main = app.querySelector(':scope > main');
+  main.dataset.screen = name;
+  wireMenus(); // every first screen has the app switcher
+  if (!moving) return;
+  // Cards with the same data-glide on both screens turn into each other.
+  const oldCards = new Map(before.cards);
+  const cards = [...main.querySelectorAll(':scope > .card[data-glide]')].filter((c) => oldCards.has(c.dataset.glide));
+  for (const card of cards) {
+    const was = copy?.querySelector(`:scope > .card[data-glide="${card.dataset.glide}"]`);
+    if (was) was.style.cssText += 'background: none; box-shadow: none;';
+  }
+  const lockup = main.querySelector(':scope > .lockup');
+  const lockupStays = lockup && before.lockup && lockup.textContent.trim() === before.lockup.text;
+  if (lockupStays && copy) copy.querySelector(':scope > .lockup').style.visibility = 'hidden';
+  const pieces = [...main.children].flatMap((el) => (cards.includes(el) ? [...el.children] : (lockupStays && el.matches('.lockup')) || el.matches('.guides-link') ? [] : [el]));
+  const timing = { duration: 360, easing: 'cubic-bezier(0.33, 1, 0.68, 1)' };
+  // The cards set off once the old screen's text has faded, so it never hangs where a card just left.
+  const glide = { ...timing, delay: 100, fill: 'backwards' };
+  for (const card of cards) glideCard(main, card, oldCards.get(card.dataset.glide), glide);
+  if (lockupStays) {
+    const from = before.lockup.rect;
+    const to = lockup.getBoundingClientRect();
+    lockup.animate([{ transform: `translate(${from.left - to.left}px, ${from.top - to.top}px)` }, { transform: 'none' }], glide);
+  }
+  // What's on a gliding card waits until the card has nearly arrived, so it never shows outside the card on its way; a card
+  // without a partner waits too, so the gliding ones don't pass over it.
+  const late = (el) => cards.length && (cards.includes(el.parentElement) || el.matches('.card'));
+  pieces.forEach((el, i) => el.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }],
+    { duration: 280, delay: (late(el) ? 340 : 75) + Math.min(i, 6) * 30, easing: timing.easing, fill: 'backwards' }));
+}
+
+// Which screen this is and where its gliding cards and logo are, as showScreen needs them (plain values, so they can be saved).
+function screenPlaces(main) {
+  const place = (el) => { const { left, top, width, height, bottom } = el.getBoundingClientRect(); return { left, top, width, height, bottom }; };
+  const lockup = main.querySelector(':scope > .lockup');
+  return {
+    name: main.dataset.screen,
+    cards: [...main.querySelectorAll(':scope > .card[data-glide]')].map((c) => [c.dataset.glide, place(c)]),
+    lockup: lockup && { rect: place(lockup), text: lockup.textContent.trim() },
+  };
+}
+
+
+// A see-through, unclickable copy of a screen, left where it was and faded out, while the next screen takes its place.
+function fadingCopy(main) {
+  const rect = main.getBoundingClientRect();
+  const copy = main.cloneNode(true);
+  const fields = main.querySelectorAll('input, select, textarea');
+  copy.querySelectorAll('input, select, textarea').forEach((field, i) => {
+    field.value = fields[i].value;
+    if ('checked' in field) field.checked = fields[i].checked;
+  });
+  copy.querySelectorAll('[popover], .guides-link').forEach((el) => el.remove()); // the Guides link stays where it is
+  copy.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'));
+  copy.inert = true;
+  Object.assign(copy.style, { position: 'fixed', zIndex: '2', top: `${rect.top}px`, left: `${rect.left}px`, width: `${rect.width}px`, margin: '0', pointerEvents: 'none' });
+  document.body.append(copy);
+  const fade = copy.animate([{ opacity: 1 }, { opacity: 0, transform: 'translateY(-4px)' }], { duration: 120, easing: 'ease-in', fill: 'forwards' });
+  fade.finished.then(() => copy.remove(), () => copy.remove());
+  return copy;
+}
+
+// Switching between To order, Ordered and Arrived (or the make list's tabs): the chosen tab lights up at once, what's under
+// the tabs fades out, the card stretches or shrinks to the new list, and the new items settle in. A second click meanwhile
+// switches straight away.
+function switchListTab(card, button, change) {
+  for (const tab of card.querySelectorAll('.order-tabs [data-tab]')) tab.setAttribute('aria-pressed', String(tab === button));
+  const pieces = () => [...card.querySelector(':scope > .order-tabs + ul').children,
+    ...card.querySelectorAll(':scope > .order-tabs + ul ~ :not(:last-child, [hidden])')];
+  const finish = () => {
+    clearTimeout(card.listTimer);
+    card.listFades?.forEach((fade) => fade.cancel());
+    card.listFades = null;
+  };
+  if (card.listFades || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    finish();
+    return change();
+  }
+  card.listFades = pieces().map((el) => el.animate([{ opacity: 1 }, { opacity: 0, transform: 'translateY(-4px)' }],
+    { duration: 120, easing: 'ease-in', fill: 'forwards' }));
+  card.listTimer = setTimeout(() => {
+    finish();
+    const before = card.getBoundingClientRect().height;
+    change();
+    const after = card.getBoundingClientRect().height;
+    const timing = { duration: 360, easing: 'cubic-bezier(0.33, 1, 0.68, 1)' };
+    pieces().forEach((el, i) => el.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }],
+      { duration: 280, delay: Math.min(i, 6) * 30, easing: timing.easing, fill: 'backwards' }));
+    if (Math.abs(after - before) < 2) return;
+    card.heightAnimation?.cancel();
+    Object.assign(card.style, { overflowY: 'clip', boxSizing: 'border-box' });
+    const grow = card.animate([{ height: `${before}px` }, { height: `${after}px` }], timing);
+    card.heightAnimation = grow;
+    const done = () => { if (card.heightAnimation === grow) Object.assign(card.style, { overflowY: '', boxSizing: '' }); };
+    grow.finished.then(done, done);
+  }, 120);
 }
 
 // Opening an inventory, project or packing list (from a link, a scan or a search) shows it in Inventories.
@@ -1101,6 +1715,42 @@ document.addEventListener('keydown', (e) => {
   const wrap = document.activeElement.closest('.menu')?.closest('.menuwrap');
   closeMenus();
   wrap?.querySelector('[aria-haspopup]').focus();
+});
+
+// Keyboard shortcuts on the inventory screen, while nothing is being typed and no dialog is open. ☰ → Keyboard shortcuts and ?
+// list them.
+const SHORTCUTS = [['/', 'Search parts'], ['N', 'Add a part, order or part to make'], ['F', 'Show or hide filters'],
+  ['1 – 4', 'Inventories, Orders, Make list, Locations'], ['Esc', 'Close a menu or dialog'], ['?', 'Show these shortcuts']];
+const openShortcuts = () => showMessage('Keyboard shortcuts',
+  `<span class="keys">${SHORTCUTS.map(([keys, what]) => `<kbd>${keys}</kbd><span>${what}</span>`).join('')}</span>`);
+document.addEventListener('keydown', (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || !app.querySelector('#inventory-page')) return;
+  if (e.target.closest?.('input, textarea, select, [contenteditable]') || document.querySelector('dialog[open]:not(.tabpage)')) return;
+  const onInventory = !app.querySelector('#inventory-page').hidden;
+  const tab = TABS[Number(e.key) - 1];
+  const press = (selector) => {
+    e.preventDefault();
+    closeMenus();
+    app.querySelector(selector)?.click();
+  };
+  if (e.key === '?') {
+    e.preventDefault();
+    openShortcuts();
+  } else if (tab) press(`.tabs [data-tab="${tab.id}"]`);
+  else if (e.key === '/') {
+    if (!onInventory) press('.tabs [data-tab="inventories"]');
+    e.preventDefault();
+    // After the tab switch, if there was one.
+    setTimeout(() => app.querySelector('#search').focus(), onInventory ? 0 : 150);
+  } else if (e.key.toLowerCase() === 'n') {
+    if (onInventory) return press('#add');
+    // On Orders and Make list: their Add form opens, with the keyboard in its first field.
+    const form = app.querySelector('#tabpage details:is(#order-form, #build-form):not([hidden])');
+    if (!form) return;
+    e.preventDefault();
+    if (!form.open) form.querySelector(':scope > summary').click();
+    form.querySelector('input:not([hidden])')?.focus();
+  } else if (e.key.toLowerCase() === 'f' && onInventory) press('#filters-toggle');
 });
 
 // Competition and Design in the app switcher: the cube turns into the chosen app's cube, then the website fades into that app's
@@ -1323,6 +1973,33 @@ function renderFilterCount() {
   app.querySelector('#filters-toggle').classList.toggle('active', count > 0);
 }
 
+// A team with no parts yet gets ways to start instead of the empty message, as a checklist that ticks off the first parts,
+// locations and teammates. A team created on this device keeps it, parts or not, until all are done, then it says so and goes.
+function renderGettingStarted(usesParts) {
+  const card = app.querySelector('#getting-started');
+  const done = { parts: state.parts.length > 0, locations: state.locations.length > 0, team: state.members.length > 1 };
+  const steps = [...card.querySelectorAll('[data-step]')];
+  for (const step of steps) {
+    const now = done[step.dataset.step] ? 'ok' : 'todo';
+    if (step.dataset.state === now) continue; // so a tick only pops in when it's new
+    step.dataset.state = now;
+    step.querySelector('.tick').innerHTML = now === 'ok' ? ICON_TICK : '';
+  }
+  const count = steps.filter((step) => step.dataset.state === 'ok').length;
+  card.querySelector('#gs-count').textContent = `${count} of ${steps.length} done`;
+  card.querySelector('.gs-bar span').style.width = `${(count / steps.length) * 100}%`;
+  const fresh = !DEMO && localStorage.getItem(STARTED_KEY) === state.connection.config?.projectId;
+  if (fresh && count === steps.length && card.querySelector('#gs-done').hidden) {
+    card.querySelector('#gs-done').hidden = false;
+    setTimeout(() => {
+      localStorage.removeItem(STARTED_KEY);
+      renderRows();
+    }, 3500);
+  }
+  card.hidden = usesParts || !(state.parts.length === 0 || fresh);
+  return card;
+}
+
 function renderRows() {
   // Projects, parts, uses and locations (for spots) must all arrive before rows replace the loading placeholders.
   if (!state.user || !app.querySelector('#rows') || state.loaded.size < 4 || !currentProject()) return;
@@ -1361,21 +2038,72 @@ function renderRows() {
     (name ? `<tr class="group"><th colspan="${columns.length + (state.selected ? 1 : 0)}">${esc(name)} <span class="muted small">${countParts(group.length)}</span></th></tr>` : '')
     + group.map((p) => rowHtml(p, columns, photos)).join('')).join('');
   restoreFocus();
+  bumpCounts(all);
 
-  // A team with no parts yet gets ways to start instead of the empty message.
-  const gettingStarted = app.querySelector('#getting-started');
-  gettingStarted.hidden = state.parts.length > 0 || usesParts;
+  const gettingStarted = renderGettingStarted(usesParts);
   const empty = app.querySelector('#empty');
   empty.hidden = rows.length > 0 || !gettingStarted.hidden;
-  app.querySelector('#show-all').hidden = !all.length;
-  empty.querySelector('p').textContent = all.length ? 'No parts match your filters.'
-    : usesParts ? 'No parts yet. Tap “Add parts” to pick parts this project uses.'
-      : 'No parts yet. Tap “Add part” to add the first one.';
+  const emptyNow = all.length ? 'match' : typeOf(currentProject());
+  // Only redrawn when it changes, so its button keeps the keyboard.
+  if (!empty.hidden && empty.dataset.shows !== emptyNow) {
+    empty.dataset.shows = emptyNow;
+    empty.innerHTML = emptyNow === 'match'
+      ? emptyState(ICON_SEARCH, 'No parts match your search and filters.', { label: 'Show all parts', click: '#reset-filters' })
+      : usesParts
+        ? emptyState(TYPES[emptyNow].icon, 'No parts yet. Pick the parts this list uses from your inventories.', { label: `${ICON_PLUS}Add parts`, click: '#add' })
+        : emptyState(TYPES.inventory.icon, 'No parts here yet. Add the first one, or scan its package.', { label: `${ICON_PLUS}Add part`, click: '#add' });
+  }
   const addMore = app.querySelector('#add-more');
   addMore.hidden = !rows.length || !!state.selected;
   addMore.innerHTML = `${ICON_PLUS}<span>${usesParts ? 'Add more parts' : 'Add another part'}</span>`;
   renderElsewhere(usesParts);
   renderPacked();
+  renderStats(usesParts ? [] : rows, all.length);
+}
+
+// At the top of Filters, for an inventory: how many parts are shown, how many of those are low (tap to show only those) and
+// open orders for them (tap for Orders). They follow the search and filters. Not for projects and packing lists.
+function renderStats(parts, total) {
+  const stats = app.querySelector('#stats');
+  stats.hidden = !total;
+  if (stats.hidden) return;
+  const low = parts.filter((p) => lowStock(p.id)).length;
+  const shown = new Set(parts.map((p) => p.id));
+  const orders = openOrders().filter((o) => shown.has(o.partId)).length;
+  const pieces = `${parts.length}|${total}|${low}|${orders}|${state.low}`;
+  if (stats.dataset.shows === pieces) return; // so a button keeps the keyboard
+  stats.dataset.shows = pieces;
+  stats.innerHTML = `<span><b>${parts.length}</b>${parts.length < total ? ` of ${total}` : ''} ${total === 1 ? 'part' : 'parts'}</span>
+    <button type="button" class="stat ${low ? 'warn' : ''}" data-stat="low" aria-pressed="${state.low}" ${low || state.low ? '' : 'disabled'}><b>${low}</b> low stock</button>
+    <button type="button" class="stat" data-stat="orders"><b>${orders}</b> ${orders === 1 ? 'open order' : 'open orders'}</button>`;
+  stats.onclick = (e) => {
+    const stat = e.target.closest('[data-stat]')?.dataset.stat;
+    if (stat === 'low') app.querySelector('#low').click();
+    if (stat === 'orders') app.querySelector('.tabs [data-tab="orders"]').click();
+  };
+}
+
+// A count that changed since the last redraw (a tap here, or a teammate's change) gives a little bump: up for more, down for
+// fewer. The rows are redrawn again when the server confirms the change, so a bump already playing carries on in the new row.
+const shownCounts = new Map();
+const bumps = new Map();
+const BUMP_MS = 360;
+function bumpCounts(rows) {
+  const now = performance.now();
+  for (const p of rows) {
+    const key = `${state.projectId}/${p.id}`;
+    const was = shownCounts.get(key);
+    shownCounts.set(key, p.quantity);
+    if (was !== undefined && was !== p.quantity) bumps.set(key, { start: now, up: p.quantity > was });
+    const bump = bumps.get(key);
+    if (!bump) continue;
+    if (now - bump.start > BUMP_MS || matchMedia('(prefers-reduced-motion: reduce)').matches) { bumps.delete(key); continue; }
+    app.querySelector(`#rows tr[data-id="${CSS.escape(p.id)}"] td.qty > span`)?.animate([
+      { transform: 'none' },
+      { transform: `translateY(${bump.up ? -4 : 4}px) scale(1.28)`, offset: 0.3 },
+      { transform: 'none' },
+    ], { duration: BUMP_MS, delay: bump.start - now, easing: 'cubic-bezier(0.2, 0.8, 0.3, 1)' });
+  }
 }
 
 // A packing list shows how much of it is packed.
@@ -1433,15 +2161,17 @@ function rowHtml(p, columns, photos) {
   const selected = state.selected?.has(p.id);
   const label = (key) => columns.find(([k]) => k === key)?.[1];
   const image = catalogImage(p.partNumber);
-  const name = `<button type="button" class="part-name">${esc(p.name)}</button>${partChips(madeBadge(p.made) + lowBadge(p.id) + orderBadge(p.id) + buildBadge(p.id) + conditionBadge(p.condition) + unitsBadge(p), p.tags)}${notesLine(p.notes)}`;
+  // An inventory's count is tinted red when it's low, and more strongly when there are none (unless some are on the way).
+  const stock = !label('inUse') ? '' : p.quantity <= 0 && !waiting(p.id) ? 'out' : lowStock(p.id) ? 'low' : '';
+  const name = `<button type="button" class="part-name">${highlight(p.name, state.search)}</button>${partChips(madeBadge(p.made) + lowBadge(p.id, true) + orderBadge(p.id, true) + buildBadge(p.id, true) + conditionBadge(p.condition) + unitsBadge(p), p.tags)}${notesLine(p.notes)}`;
   return `
     <tr data-id="${esc(p.id)}" class="${selected ? 'selected' : ''} ${p.packed ? 'packed' : ''} ${waiting(p.id) ? 'waiting' : ''}">
       ${state.selected ? `<td class="check"><input type="checkbox" aria-label="Select ${esc(p.name)}" ${selected ? 'checked' : ''} /></td>` : ''}
       ${label('packed') ? `<td data-label="Packed" class="packed"><input type="checkbox" data-packed="1" aria-label="Packed" ${p.packed ? 'checked' : ''} /></td>` : ''}
       <td data-label="Item" class="name">${photos ? `<div class="with-photo">${image ? catalogPhoto(image, 'row-photo') : `<span class="row-photo no-photo"${p.made ? ` data-made="${p.made}"` : ''}></span>`}<div>${name}</div></div>` : name}</td>
       <td class="card-meta muted small">${cardMeta(p, !label('inUse'))}</td>
-      <td data-label="Part #">${esc(p.partNumber)}${partLink(p)}</td>
-      <td data-label="${label('quantity')}" class="qty">
+      <td data-label="Part #">${highlight(p.partNumber, state.search)}${partLink(p)}</td>
+      <td data-label="${label('quantity')}" class="qty ${stock}">
         <button class="step" data-delta="-1" ${p.quantity > 0 ? '' : 'disabled'} aria-label="Remove one: ${esc(p.name)}">−</button>
         <span>${esc(p.quantity)}</span>${p.unit ? `<small class="unit muted">${esc(p.unit)}</small>` : ''}
         <button class="step" data-delta="1" aria-label="Add one: ${esc(p.name)}">+</button>
@@ -1756,6 +2486,42 @@ function importParts(parts, newLocations, source) {
     fb.moveToTrash({ kind: 'part', docId: id, name: data.name, data, uses: [] }, state.user))), 'deleted', name, 'Undo: removed after import'));
 }
 
+// A starter kit's parts, filled in from the catalog, into Main Inventory. Parts the team already has are left out, so adding
+// a kit twice doesn't double it. Undo takes them back out, like an import.
+async function openKitDialog() {
+  const dialog = app.querySelector('#dialog');
+  const kits = await Promise.all(KITS.map(async (kit) => ({
+    name: kit.name,
+    parts: (await Promise.all(kit.items.map(async ([partNumber, quantity, name]) => {
+      const product = await findProduct(partNumber);
+      // A choice on a product page reads "15mm Plastic Brackets ((REV-41-1305-PK8) 15mm Plastic 90 Degree Bracket - 8 Pack)":
+      // only the choice is kept.
+      if (product) name = product.name.replace(/^.*\(\([^)]*\)\s*(.+)\)$/, '$1');
+      const part = {
+        ...orderedPart({ name, partNumber, supplier: product?.supplier ?? kit.supplier, link: product?.link }, quantity),
+        category: product?.category ? canonicalCategory(product.category) : '',
+        unit: /\bpack\b|\bpk\d/i.test(`${name} ${partNumber}`) ? 'pack' : '',
+      };
+      return state.parts.some((p) => p.projectId === part.projectId && (p.partNumber === partNumber || sameName(p.name, name))) ? null : part;
+    }))).filter(Boolean),
+  })));
+  dialog.innerHTML = `
+    <form method="dialog" class="card">
+      <h2>Add a starter kit</h2>
+      <p class="muted">Adds everything in the kit to Main Inventory in one go, with names, links and categories from the part catalog. Change the counts afterward if anything is missing.</p>
+      <div class="kits">${kits.map((kit, i) => `
+        <button value="${i}" class="secondary"${kit.parts.length ? '' : ' disabled'}><strong>${esc(kit.name)}</strong>
+          <span class="muted small">${kit.parts.length ? countParts(kit.parts.length) : 'Already in your inventory'}</span></button>`).join('')}
+      </div>
+      <div class="row"><button value="" class="secondary">Cancel</button></div>
+    </form>`;
+  dialog.addEventListener('close', () => {
+    const kit = kits[dialog.returnValue];
+    if (kit) importParts(kit.parts, [], kit.name);
+  }, { once: true });
+  dialog.showModal();
+}
+
 // ---------- team backup ----------
 // Export backup saves everything the team has in one .inv file (see backup.js). Restore backup adds what's in a backup to
 // the team, or replaces the team with it. Either way things come back under their ids, so printed QR labels and project
@@ -2016,19 +2782,54 @@ async function restoreBackup({ add, change, remove }, team, source) {
   await Promise.all(remove.locations.map((l) => fb.deleteLocation(l.id)));
 }
 
-const lowBadge = (partId) => lowStock(partId) ? '<small class="badge low">Low stock</small>' : '';
+// In the parts list, Low stock opens the To order form filled in for the part (see openListTab).
+const lowBadge = (partId, link = false) => !lowStock(partId) ? ''
+  : link ? `<button type="button" class="badge low" data-goto="orders:need" data-order-part="${esc(partId)}" title="Add to To order">Low stock</button>`
+    : '<small class="badge low">Low stock</small>';
 // One badge for what still needs ordering and another for what's ordered.
-const orderBadge = (partId) => [['need', 'to-order', 'to order'], ['ordered', 'on-order', 'on order']]
-  .map(([status, kind, text]) => [kind, text, ordering(partId, status)])
-  .filter(([, , n]) => n)
-  .map(([kind, text, n]) => `<small class="badge ${kind}">${n} ${text}</small>`)
+// In the parts list (`link`), a badge is a button that opens that page at that list (see openListTab).
+const listBadge = (page, status, kind, text, n, link) => link
+  ? `<button type="button" class="badge ${kind}" data-goto="${page}:${status}">${n} ${text}</button>`
+  : `<small class="badge ${kind}">${n} ${text}</small>`;
+const orderBadge = (partId, link = false) => [['need', 'to-order', 'to order'], ['ordered', 'on-order', 'on order']]
+  .map(([status, kind, text]) => [status, kind, text, ordering(partId, status)])
+  .filter(([, , , n]) => n)
+  .map(([status, kind, text, n]) => listBadge('orders', status, kind, text, n, link))
   .join('');
 // One badge for what's still to make on the make list and another for what's being made.
-const buildBadge = (partId) => [['need', 'to-make', 'not started'], ['making', 'making', 'in progress']]
-  .map(([status, kind, text]) => [kind, text, making(partId, status)])
-  .filter(([, , n]) => n)
-  .map(([kind, text, n]) => `<small class="badge ${kind}">${n} ${text}</small>`)
+const buildBadge = (partId, link = false) => [['need', 'to-make', 'not started'], ['making', 'making', 'in progress']]
+  .map(([status, kind, text]) => [status, kind, text, making(partId, status)])
+  .filter(([, , , n]) => n)
+  .map(([status, kind, text, n]) => listBadge('builds', status, kind, text, n, link))
   .join('');
+
+// Opens Orders or Make list at one of its lists (To order, Ordered, Not started...). With `orderPart`, Orders opens its Add
+// form filled in for that part: enough to get it back above its "Low stock at", less what's already on order. Nothing is
+// ordered until Add is pressed.
+function openListTab(page, status, orderPart = null) {
+  app.querySelector(`.tabs [data-tab="${page}"]`).click();
+  // After the tab switch, which waits for the old page to fade.
+  setTimeout(async () => {
+    app.querySelector(`#tabpage [data-tab="${status}"][aria-pressed="false"]`)?.click();
+    if (!orderPart) return;
+    const form = app.querySelector('#tabpage form');
+    // The form drops open once the page card has finished growing in (showTab), so its own grow plays instead of being cut off.
+    await form.heightAnimation?.finished.catch(() => {});
+    const details = form.querySelector('#order-form');
+    if (!details.open) details.querySelector(':scope > summary').click();
+    const free = orderPart.quantity - inUse(orderPart.id);
+    const quantity = Math.max(1, (orderPart.minQuantity ?? 0) - free + 1 - onOrder(orderPart.id));
+    form.name.value = orderPart.name;
+    form.quantity.value = quantity;
+    form.partNumber.value = orderPart.partNumber ?? '';
+    form.supplier.value = orderPart.supplier ?? '';
+    form.link.value = orderPart.link ?? '';
+    form.quantity.focus({ preventScroll: true });
+    form.quantity.select();
+    // Once the form has grown to full height, so the filled-in fields are on screen (on phones they start below it).
+    setTimeout(() => form.quantity.scrollIntoView({ block: 'center', behavior: 'smooth' }), 300);
+  }, 150);
+}
 const madeBadge = (made) => (made ? `<small class="badge made">${MADE[made]}</small>` : '');
 const conditionBadge = (condition) => ['used', 'damaged', 'broken'].includes(condition)
   ? `<small class="badge ${condition}">${CONDITION_LABELS[condition]}</small>` : '';
@@ -2321,6 +3122,7 @@ function openTakeDialog(part) {
   dialog.querySelector('.take-qty').onclick = (e) => {
     const delta = Number(e.target.dataset.delta);
     if (!delta) return;
+    buzz();
     quantity += delta;
     changeQuantity(part, delta);
     render();
@@ -2630,7 +3432,7 @@ function openLocationsPage() {
           <button type="button" class="icon danger" data-id="${esc(l.id)}" ${count ? `aria-disabled="true" data-count="${count}"` : ''} aria-label="Delete ${esc(l.name)}" title="${count ? 'Move its parts out first' : 'Delete'}">${ICON_TRASH}</button>
         </span>
       </li>`;
-    }).join('') || '<li class="muted">No locations yet.</li>';
+    }).join('') || `<li class="empty">${emptyState(ICON_PIN, 'No locations yet. Add the bins, shelves and boxes your parts live in, above.')}</li>`;
   };
   watchLocationAdders(dialog, () => {});
   list.onclick = (e) => {
@@ -2843,9 +3645,7 @@ function openOrdersPage() {
   clearButton.onclick = () => clearArrived(shown());
   dialog.querySelector('.order-tabs').onclick = (e) => {
     const button = e.target.closest('[data-tab]');
-    if (!button) return;
-    tab = button.dataset.tab;
-    renderOrders();
+    if (button && button.dataset.tab !== tab) switchListTab(form, button, () => { tab = button.dataset.tab; renderOrders(); });
   };
   // The order being changed, or null while the form adds new orders. Its item stays the same.
   let editing = null;
@@ -2889,11 +3689,11 @@ function openOrdersPage() {
           <button type="button" class="icon danger" data-remove="${esc(o.id)}" aria-label="Remove ${esc(o.name)}" title="Remove">${ICON_TRASH}</button>
         </span>
       </li>`;
-    }).join('') || `<li class="muted"><span>${{
-      need: 'Nothing to order. Tap <strong>Add item</strong> for parts the team needs.',
-      ordered: `Nothing on order. Once you buy something under To order, tap ${ICON_TRUCK} to move it here.`,
-      arrived: `Nothing has arrived yet. When an order comes, tap ${ICON_BOX} under Ordered to add it to the inventory.`,
-    }[tab]}</span></li>`;
+    }).join('') || `<li class="empty">${{
+      need: emptyState(ICON_CART, 'Nothing to order. Add the parts the team needs.', { label: `${ICON_PLUS}Add item`, click: '#order-form > summary' }),
+      ordered: emptyState(ICON_TRUCK, `Nothing on order. Once you buy something under To order, tap ${ICON_TRUCK} to move it here.`),
+      arrived: emptyState(ICON_BOX, `Nothing has arrived yet. When an order comes, tap ${ICON_BOX} under Ordered to add it to the inventory.`),
+    }[tab]}</li>`;
   };
   // Adding keeps the dialog open; Enter in a field adds too.
   form.onsubmit = (e) => {
@@ -3066,9 +3866,7 @@ function openBuildsPage() {
   clearButton.onclick = () => clearMade(shown());
   dialog.querySelector('.order-tabs').onclick = (e) => {
     const button = e.target.closest('[data-tab]');
-    if (!button) return;
-    tab = button.dataset.tab;
-    renderBuilds();
+    if (button && button.dataset.tab !== tab) switchListTab(form, button, () => { tab = button.dataset.tab; renderBuilds(); });
   };
   const setEditing = (build) => {
     editing = build;
@@ -3109,11 +3907,11 @@ function openBuildsPage() {
           <button type="button" class="icon danger" data-remove="${esc(b.id)}" aria-label="Remove ${esc(b.name)}" title="Remove">${ICON_TRASH}</button>
         </span>
       </li>`;
-    }).join('') || `<li class="muted"><span>${{
-      need: 'Nothing to make. Tap <strong>Add part to make</strong> for parts the team makes.',
-      making: `Nothing in progress. When you start making something under Not started, tap ${ICON_PLAY} to move it here.`,
-      made: `Nothing complete yet. When a part is done, tap ${ICON_CHECK} under In progress to add it to the inventory.`,
-    }[tab]}</span></li>`;
+    }).join('') || `<li class="empty">${{
+      need: emptyState(ICON_HAMMER, 'Nothing to make. Add the parts the team prints, cuts or machines.', { label: `${ICON_PLUS}Add part to make`, click: '#build-form > summary' }),
+      making: emptyState(ICON_PLAY, `Nothing in progress. When you start making something under Not started, tap ${ICON_PLAY} to move it here.`),
+      made: emptyState(ICON_CHECK, `Nothing complete yet. When a part is done, tap ${ICON_CHECK} under In progress to add it to the inventory.`),
+    }[tab]}</li>`;
   };
   // Adding keeps the dialog open; Enter in a field adds too.
   form.onsubmit = (e) => {
@@ -3293,7 +4091,7 @@ function openPicker() {
         const using = useOf(current.id, p.id)?.quantity ?? 0;
         const free = p.quantity - inUse(p.id);
         return `<li class="pick"><button type="button" class="secondary" data-id="${esc(p.id)}">
-          <span><strong>${esc(p.name)}</strong>${partChips(orderBadge(p.id), [])} <span class="muted small">${esc([p.partNumber, p.location, inventoryNote(p)].filter(Boolean).join(' · '))}</span></span>
+          <span><strong>${highlight(p.name, query)}</strong>${partChips(orderBadge(p.id), [])} <span class="muted small">${esc([p.partNumber, p.location, inventoryNote(p)].filter(Boolean).join(' · '))}</span></span>
           <span class="small count ${free < 0 ? 'over' : ''}">${free} free${using ? `<br>using ${using}` : ''}</span>
         </button>${using ? `<button type="button" class="step" data-remove="${esc(p.id)}" aria-label="Remove one: ${esc(p.name)}">−</button>` : ''}</li>`;
       }).join('') || '<li class="muted">No parts match.</li>';
@@ -3646,24 +4444,66 @@ const UNDO_MS = 10000;
 let undoTimer;
 let undoKey = null;
 
-// Shows "what changed · Undo" for a few seconds. Only the latest change can be undone.
-// key names the change while its Undo shows, so a repeat of the same change can be merged into it.
+// The message with the Undo button.
+let undoToast = null;
+const RETIRED_MS = 3000;
+const MAX_TOASTS = 3;
+
+// Shows "what changed · Undo" for a few seconds. The messages slide in at the bottom right (above Add on phones) and stack,
+// newest at the bottom. Only the latest change can be undone: a new one takes the Undo off the one before, which leaves sooner.
+// key names the change while its Undo shows, so a repeat of the same change is merged into its message.
 function offerUndo(text, undo, key = null) {
-  const bar = app.querySelector('#undo');
-  bar.querySelector('span').textContent = text;
-  bar.querySelector('button').onclick = () => {
+  if (!undoToast || key === null || key !== undoKey) {
+    retireUndoToast();
+    undoToast = Object.assign(document.createElement('div'), { className: 'toast', innerHTML: '<span></span><button class="link">Undo</button>' });
+    const stack = app.querySelector('#toasts');
+    moveToasts(stack, () => {
+      stack.append(undoToast);
+      [...stack.children].slice(0, -MAX_TOASTS).forEach((old) => old.remove());
+    });
+  }
+  undoToast.querySelector('span').textContent = text;
+  undoToast.querySelector('button').onclick = () => {
     hideUndo();
     undo();
   };
-  showDropDown(bar, true);
   undoKey = key;
   clearTimeout(undoTimer);
   undoTimer = setTimeout(hideUndo, UNDO_MS);
 }
 
 function hideUndo() {
-  showDropDown(app.querySelector('#undo'), false);
+  removeToast(undoToast);
+  undoToast = null;
   undoKey = null;
+}
+
+function retireUndoToast() {
+  const toast = undoToast;
+  if (!toast) return;
+  toast.querySelector('button').remove();
+  setTimeout(() => removeToast(toast), RETIRED_MS);
+  undoToast = null;
+}
+
+// A message slides away (.closing in style.css), then the ones above it slide down into its place.
+function removeToast(toast) {
+  if (!toast?.isConnected || toast.classList.contains('closing')) return;
+  const stack = toast.parentElement;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return toast.remove();
+  toast.classList.add('closing');
+  setTimeout(() => moveToasts(stack, () => toast.remove()), 200);
+}
+
+// Makes a change to the stack, then the messages that moved glide from where they were.
+function moveToasts(stack, change) {
+  const before = new Map([...stack.children].map((toast) => [toast, toast.getBoundingClientRect().top]));
+  change();
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  for (const [toast, top] of before) {
+    const moved = toast.isConnected && top - toast.getBoundingClientRect().top;
+    if (moved) toast.animate([{ translate: `0 ${moved}px` }, { translate: 'none' }], { duration: 280, easing: 'cubic-bezier(0.2, 0.8, 0.3, 1)' });
+  }
 }
 
 // Everything a part stores apart from who changed it last and when.
@@ -3723,6 +4563,7 @@ function editPart(part, data) {
 }
 
 function deletePart(part) {
+  buzz(30);
   const entry = trashPart(part, '');
   offerUndo(`Deleted ${part.name}`, () => restore(entry, 'Undo: brought back after delete'));
 }
@@ -3864,7 +4705,7 @@ async function openTrashDialog() {
           ${owner ? `<button type="button" class="danger" data-forever="${i}">Delete forever</button>` : ''}
         </span>
       </li>`;
-    }).join('') || '<li class="muted">The trash is empty.</li>';
+    }).join('') || `<li class="empty">${emptyState(ICON_TRASH, `The trash is empty. Deleted parts, lists and orders wait here for ${TRASH_DAYS} days.`)}</li>`;
   }, showError);
   list.onclick = (e) => {
     const { restore: restoreIndex, forever } = e.target.dataset;
@@ -4210,20 +5051,40 @@ async function deleteTeam() {
   const match = form.team.value.trim().match(/^(?:(ftc|frc|fll|other)\s*)?([1-9][0-9]{0,5})$/i);
   if (!match) throw new Error('Enter your team number, e.g. FTC 12345.');
   const program = PROGRAMS.find((p) => p.toLowerCase() === (match[1] ?? 'ftc').toLowerCase());
+  const number = Number(match[2]);
+  const { teamNumber, program: knownProgram = 'FTC', config } = state.connection;
+  if (teamNumber && (number !== Number(teamNumber) || program !== knownProgram)) throw new Error(`That isn’t this team’s number. It’s ${knownProgram} ${teamNumber}.`);
+  // A team already off the list (deleted before, or never put on it) still gets closed below.
   const ownerKey = await fb.getOwnerKey();
-  if (!ownerKey) throw new Error('This team isn’t on the central server’s list of active teams.');
-  await recordDeletedTeam(program, Number(match[2]), ownerKey, form.reason.value.trim()).catch((error) => {
-    if (error.code !== 'permission-denied') throw error;
-    throw new Error(`${program} team ${match[2]} isn’t on the central server’s list of active teams.`);
-  });
-  const dialog = app.querySelector('#dialog');
-  dialog.innerHTML = `
-    <form method="dialog" class="card">
-      <h2>Team deleted</h2>
-      <p>To erase your inventory and everyone’s accounts, delete your Firebase project: open it, scroll to the bottom and click <strong>Delete project</strong>.</p>
-      <p><a href="https://console.firebase.google.com/project/${esc(state.connection.config.projectId)}/settings/general" target="_blank" rel="noopener">Open your Firebase project</a></p>
-      <div class="row"><button value="done">Done</button></div>
-    </form>`;
+  if (ownerKey) {
+    await recordDeletedTeam(program, number, ownerKey, form.reason.value.trim()).catch(async (error) => {
+      if (error.code !== 'permission-denied') throw error;
+      const listed = await teamProject(program, number);
+      if (listed && listed !== config.projectId) throw new Error(`${program} team ${number} is another team. Check the number.`);
+      if (listed) throw new Error('Couldn’t take the team off the central server’s list. Use Report bug to get it fixed.');
+    });
+  }
+  // Join codes and sign-in by number find the team through join/info, so blanking it closes the team to every new sign-in.
+  await fb.closeJoinInfo();
+  leaveTeam(`
+    <h2>Team deleted</h2>
+    <p>To erase your inventory and everyone’s accounts, delete your Firebase project: open it, scroll to the bottom and click <strong>Delete project</strong>.</p>
+    <p><a href="https://console.firebase.google.com/project/${esc(config.projectId)}/settings/general" target="_blank" rel="noopener">Open your Firebase project</a></p>`);
+}
+
+// Takes this device off a deleted team, keeping the last screen up behind a dialog with the given content until it's dismissed.
+async function leaveTeam(html) {
+  // Forget the team now, not when the dialog closes: a refresh or closed tab skips the close and would leave the team open here.
+  localStorage.removeItem(STORAGE_KEY);
+  // Sign out too, and wipe the inventory this device keeps for offline use. Firebase remembers a signed-in account until it signs
+  // out, so otherwise opening the team again here would go straight in with no password.
+  state.leaving = true;
+  await fb.logOut();
+  await fb.clearDeviceData().catch(console.error);
+  // The open Team dialog when the owner deleted the team here, otherwise the dialog every screen has.
+  const dialog = app.querySelector('#dialog[open]') ?? document.getElementById('ask');
+  dialog.innerHTML = `<form method="dialog" class="card">${html}<div class="row"><button value="done">Done</button></div></form>`;
+  if (!dialog.open) dialog.showModal();
   // This device leaves the team when the dialog closes.
   dialog.addEventListener('close', forgetConnection, { once: true });
 }
@@ -4316,13 +5177,18 @@ async function start() {
     } catch (error) {
       showMessage('Couldn’t open the link', esc(error.message));
     }
-    if (!state.connection) return renderWelcome();
+    // A refresh in the middle of setting up a team goes back to the setup, with what was typed.
+    if (!state.connection) return sessionStorage.getItem(SETUP_DRAFT_KEY) ? renderSetup() : renderWelcome();
   }
 
   // Someone opening their team again is most likely still signed in, so the inventory's loading screen shows until Firebase says so.
   // A team new to this device goes straight on to its sign-in form.
   if (!joined) renderLoading();
   openTeam();
+  // A team deleted from another device: this one leaves it too. Offline, or a team from before join/info, it just opens.
+  if (!DEMO) findTeam(state.connection.config.projectId).catch((error) => {
+    if (error.code === 'team-deleted') leaveTeam(`<h2>Team deleted</h2><p>${esc(state.connection.teamName)} was deleted by its admin, so this device has left it.</p>`);
+  });
 }
 
 // Connects to the team's Firebase, then follows the sign-in: the sign-in form while signed out, the inventory once in.
@@ -4333,11 +5199,24 @@ function openTeam() {
     stopWatching.forEach((stop) => stop());
     state.user = null;
     state.loaded.clear();
+    // A deleted team signs this device out but keeps its last screen up (see deleteTeam).
+    if (state.leaving) return;
     if (!user) return renderSignIn();
+    let name;
+    let arrived;
     try {
-      const createdTeam = await fb.ensureMembership(user, state.connection, state.newName || nameOf({ email: user.email }), state.acceptedPrivacy);
+      name = state.newName || nameOf({ email: user.email });
+      arrived = await fb.ensureMembership(user, state.connection, name, state.acceptedPrivacy);
       // Signing in by team number reads join/info, so it must exist before the owner ever opens Team.
-      if (createdTeam) fb.setJoinInfo(state.connection.config, state.connection.teamName).catch(showError);
+      if (arrived === 'created') fb.setJoinInfo(state.connection.config, state.connection.teamName).catch(showError);
+      // Bringing back a deleted team (from setup): its join info returns, so join codes work again, and registerTeam below
+      // puts it back on the central team list. The rules let only its admin write the join info.
+      if (state.connection.restoring) {
+        const { name: teamName } = await fb.getTeam(); // its own name, not what was typed in setup
+        await fb.setJoinInfo(state.connection.config, teamName);
+        const { restoring, ...connection } = state.connection;
+        saveConnection({ ...connection, teamName });
+      }
       state.newName = null;
       forgetSecret();
       await fb.ensureMainProject();
@@ -4345,6 +5224,7 @@ function openTeam() {
       if (error.code === 'unverified') return renderVerify(user, () => enterTeam(user));
       const creating = state.connection.role === 'owner' && state.connection.secret;
       state.signInError = error.code !== 'permission-denied' ? error
+        : state.connection.restoring ? new Error('Only the deleted team’s admin can bring it back.')
         // The owner's first sign-in creates the team, which only the app's rules allow.
         : creating ? errorWithLink('Your Firebase project doesn’t have the app’s rules yet (setup step 3). Publish them, then sign in.',
           `${SETUP_URL}#3-create-the-database`, 'Show me how')
@@ -4353,7 +5233,10 @@ function openTeam() {
       return;
     }
     state.user = user;
+    // A team just created on this device gets the getting-started checklist until it's done, even once it has parts.
+    if (arrived === 'created') localStorage.setItem(STARTED_KEY, state.connection.config.projectId);
     renderInventory();
+    if (arrived) showArrival(arrived, name);
     // After the inventory is on screen, so an error from the central server shows in its banner.
     registerTeam(user).catch(showError);
     checkRules(fb).catch(showError);

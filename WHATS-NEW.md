@@ -6,6 +6,15 @@ Before running **Build apps**, add the version's section at the top, e.g. `## v0
 
 List only the bigger changes every user would notice. Small or technical changes go under one last line: `- Bug fixes and small improvements.`
 
+## v0.7.1 · Dec 18, 2026
+
+**Team owners:** re-publish the Firebase rules (rules version 11).
+
+- **Animations:** added animations to most menus
+- **Team setup:** improved team setup process
+- **App tour:** new members can now take a tour of the app
+- Bug fixes and small improvements
+
 ## v0.7.0 · Nov 2, 2026
 
 **Team owners:** re-publish the Firebase rules (rules version 10).

@@ -37,7 +37,7 @@ Open **☰ → Team**. New teammates scan the QR code, or you send the join code
 Check the list at least once a season:
 
 - **Remove people who've left**, especially graduates with school emails.
-- **Remove emails that look wrong**, like `jordan@gmial.com` above. Members who joined before email verification existed may have a typo'd address, and whoever owns that inbox could use **Forgot password?** to get in. If the person is real, ask them to join again with the right email.
+- **Remove emails that look wrong**, like `jordan@gmial.com`. Members who joined before email verification existed may have a typo'd address, and whoever owns that inbox could use **Forgot password?** to get in. If the person is real, ask them to join again with the right email.
 
 Tap **Remove** next to a name to:
 

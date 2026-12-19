@@ -18,6 +18,7 @@
   --accent-gradient: linear-gradient(135deg, #5aa9ff, #3d6ff2);
   --accent-text: #ffffff;
   --danger: #ff6b7d;
+  --ok: #45d08f;
   --pending: #f2b84b;
   --row-hover: #262e4c;
   --raised-hover: #343e66;
@@ -44,6 +45,7 @@
   --field-border: #8a94b2;
   --accent: #2563d9;
   --danger: #d0263f;
+  --ok: #16804d;
   --pending: #a05f00;
   --row-hover: #eef2fa;
   --raised-hover: #d5dcea;
@@ -138,7 +140,50 @@ body::after { content: ''; position: absolute; inset: 0; min-height: 100lvh; z-i
 @media (max-width: 759px) { .guides-link { top: 67px; } }
 .email { overflow-wrap: anywhere; }
 .center-text { text-align: center; padding: 32px 0; }
-#empty p { margin: 0 0 4px; }
+/* An empty list: its icon on contour rings (emptyState in main.js), a line on what to do, and maybe one button. */
+.empty-state { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 28px 16px; text-align: center; color: var(--muted); }
+.empty-state p { max-width: 34ch; margin: 0; }
+.empty-state p svg { width: 1.1em; height: 1.1em; vertical-align: -0.2em; }
+.empty-art { position: relative; display: grid; place-items: center; width: 72px; height: 72px; color: var(--accent); }
+.empty-art .rings { position: absolute; inset: 0; fill: none; stroke: currentColor; stroke-width: 1; }
+.empty-art .rings circle:nth-child(1) { opacity: 0.25; }
+.empty-art .rings circle:nth-child(2) { stroke: none; fill: color-mix(in srgb, currentColor 14%, transparent); }
+.empty-art > svg:last-child { position: relative; width: 28px; height: 28px; }
+.empty-state button { display: inline-flex; align-items: center; gap: 6px; }
+.members li.empty { display: block; border-bottom: none; }
+#empty .empty-state { padding: 40px 16px; }
+/* Pull to refresh (wireTouchGestures in main.js): a round button drops from the top as the page is pulled, turning as it
+   comes, blue once letting go will refresh, spinning while it does. The browser's own pull to reload is turned off here. */
+html:has(#pull) { overscroll-behavior-y: contain; }
+.pull { position: fixed; top: calc(env(safe-area-inset-top) - 56px); left: 50%; z-index: 7; display: grid; place-items: center; width: 40px; height: 40px; margin-left: -20px; border-radius: 50%; background: var(--surface); color: var(--muted); box-shadow: var(--float-shadow); pointer-events: none; transform: translateY(var(--pull, 0px)) rotate(var(--turn, 0deg)); transition: transform 0.25s cubic-bezier(0.2, 0.8, 0.3, 1), color 0.15s; }
+.pull.pulling { transition: color 0.15s; }
+.pull:is(.ready, .busy) { color: var(--accent); }
+.pull.busy svg { animation: spin 0.8s linear infinite; }
+/* Swiping a part's card: Edit shows under it on the left, Delete on the right, filled in once letting go will do it. */
+@media screen and (max-width: 700px) {
+  #rows { position: relative; }
+  #rows tr[data-id] { touch-action: pan-y; }
+  #rows tr.swiping { position: relative; z-index: 1; }
+  .swipe-under { position: absolute; left: 0; right: 0; display: flex; align-items: center; justify-content: flex-end; padding: 0 20px; border-radius: 12px; background: color-mix(in srgb, var(--danger) 16%, var(--surface)); color: var(--danger); font-weight: 600; transition: background-color 0.15s, color 0.15s; }
+  .swipe-under.left { justify-content: flex-start; background: color-mix(in srgb, var(--accent) 16%, var(--surface)); color: var(--accent); }
+  .swipe-under span { display: inline-flex; align-items: center; gap: 6px; }
+  .swipe-under.left .delete, .swipe-under:not(.left) .edit { display: none; }
+  .swipe-under.ready { background: var(--danger); color: var(--bg); }
+  .swipe-under.left.ready { background: var(--accent-gradient); color: var(--accent-text); }
+}
+/* Keyboard shortcuts: only offered where there's a mouse (so most likely a keyboard), listed as keys beside what they do. */
+@media (hover: none), (pointer: coarse) { .keyboard-only { display: none; } }
+.keys { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 10px 14px; }
+kbd { justify-self: start; min-width: 28px; padding: 2px 8px; border-radius: 6px; background: var(--raised); box-shadow: inset 0 -2px 0 var(--border); font: 600 0.85rem/1.5 Saira, system-ui, sans-serif; text-align: center; color: var(--text); white-space: nowrap; }
+/* Over an inventory: part count, low stock and open orders, small and in one line. */
+.stats { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; width: 100%; margin: -2px 0 2px; padding: 0 0 10px 4px; border-bottom: 1px solid var(--border); font-size: 0.875rem; color: var(--muted); }
+.stats[hidden] { display: none; }
+.stats b { color: var(--text); font-weight: 700; }
+.stats button.stat { min-height: 28px; padding: 2px 8px; margin: 0 -8px; border-radius: 8px; background: none; box-shadow: none; color: inherit; font-weight: 500; }
+.stats button.stat:hover:not(:disabled) { background: var(--raised); }
+.stats button.stat:disabled { opacity: 1; cursor: default; }
+.stats button.stat.warn, .stats button.stat.warn b { color: var(--danger); }
+.stats button.stat[aria-pressed="true"] { background: color-mix(in srgb, var(--danger) 12%, transparent); }
 /* After the last part: adds another, centered under the list. Phones have the floating Add button instead. */
 #add-more { display: flex; align-items: center; gap: 6px; margin: 16px auto 0; }
 #add-more[hidden] { display: none; }
@@ -203,11 +248,136 @@ body::after { content: ''; position: absolute; inset: 0; min-height: 100lvh; z-i
 .steps li::marker { color: var(--text); font-weight: 600; }
 .steps strong { color: var(--text); font-weight: 600; }
 .steps button { display: block; margin-top: 8px; }
-.problems { margin: 0; padding: 10px 14px 10px 32px; display: flex; flex-direction: column; gap: 6px; border-radius: 10px; background: color-mix(in srgb, var(--danger) 10%, transparent); border: 1px solid transparent; color: var(--danger); }
-.problems[hidden] { display: none; }
-.problems .muted { list-style: none; margin-left: -18px; }
+.field-note.ok:not([hidden]) { display: flex; align-items: center; gap: 8px; color: var(--ok); background: color-mix(in srgb, var(--ok) 10%, var(--surface)); border-color: var(--ok); }
+.field-note.ok .tick-icon { width: 18px; height: 18px; flex: none; }
+/* Create team's setup checks: a spinner per step, then a tick that pops in and draws itself, or a red cross with the fix. */
+.checks { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 12px; font-size: 0.9375rem; }
+.checks[hidden] { display: none; }
+.checks li { display: flex; align-items: flex-start; gap: 14px; }
+.checks li.again { padding-left: 36px; font-size: 0.875rem; }
+.checks .tick { --c: var(--border); position: relative; flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; color: var(--surface); }
+.checks [data-state="wait"] { color: var(--muted); }
+.checks [data-state="wait"] .tick { border: 2px solid var(--border); border-top-color: var(--accent); animation: spin 0.8s linear infinite; }
+.checks [data-state="ok"] .tick { --c: var(--ok); background: var(--c); }
+.checks [data-state="team"] .tick { --c: var(--accent); background: var(--c); }
+.checks [data-state="bad"] { color: var(--danger); }
+.checks [data-state="bad"] .tick { --c: var(--danger); background: var(--c); }
+.checks [data-state="later"] { color: var(--muted); }
+.checks [data-state="later"] .tick { border: 2px dashed var(--border); }
+.checks a, .checks .link { margin-left: 4px; }
+.tick-icon { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes check-in { from { opacity: 0; transform: translateY(6px); } }
+@keyframes tick-pop { 0% { transform: scale(0) rotate(-45deg); } 60% { transform: scale(1.2) rotate(4deg); } 80% { transform: scale(0.94); } 100% { transform: none; } }
+@keyframes tick-ring { from { transform: scale(1); opacity: 0.8; } to { transform: scale(1.6); opacity: 0; } }
+@keyframes tick-draw { from { stroke-dashoffset: 16; } }
+@keyframes tick-text { from { opacity: 0.4; transform: translateX(6px); } }
+@keyframes tick-shake { 20%, 60% { transform: translateX(-4px); } 40%, 80% { transform: translateX(4px); } }
+@keyframes tick-wave { 50% { transform: scale(1.12); box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 30%, transparent); } }
+/* Setup is a big moment, so these are played up: rows rise in, each tick spins in with a ring bursting out of it, a failed
+   step shakes, and once all are green they pulse in a wave. The gaps around each tick leave room for its swell and ring, so
+   nothing passes over the text or the next row. */
+@media (prefers-reduced-motion: no-preference) {
+  .checks li { animation: check-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+  .checks li:nth-child(2) { animation-delay: 0.08s; }
+  .checks li:nth-child(3) { animation-delay: 0.16s; }
+  .checks li:nth-child(4) { animation-delay: 0.24s; }
+  .checks li.again { animation-delay: 0.3s; }
+  .checks li:not([data-state="wait"], .again) { animation: tick-text 0.4s cubic-bezier(0.22, 1, 0.36, 1); }
+  .checks li[data-state="bad"] { animation: tick-shake 0.45s 0.25s ease-in-out; }
+  .checks :is([data-state="ok"], [data-state="team"], [data-state="bad"]) .tick { animation: tick-pop 0.5s cubic-bezier(0.34, 1.56, 0.64, 1); }
+  .checks :is([data-state="ok"], [data-state="team"], [data-state="bad"]) .tick::after { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--c); opacity: 0; animation: tick-ring 0.7s 0.15s ease-out; }
+  .checks .tick-icon path { stroke-dasharray: 16; animation: tick-draw 0.4s 0.25s ease-out backwards; }
+  .checks.all-ok li .tick { animation: tick-wave 0.5s ease-in-out; }
+  .checks.all-ok li:nth-child(2) .tick { animation-delay: 0.1s; }
+  .checks.all-ok li:nth-child(3) .tick { animation-delay: 0.2s; }
+  .checks.all-ok li:nth-child(4) .tick { animation-delay: 0.3s; }
+}
+@media (prefers-reduced-motion: reduce) { .checks [data-state="wait"] .tick { animation-duration: 2.4s; } }
+.checks [data-state="todo"] .tick { border: 2px solid var(--border); }
+/* A tick in a round green badge, beside a heading: Email confirmed, You're all set. */
+.done-tick { flex: none; display: inline-grid; place-items: center; width: 1.3em; height: 1.3em; border-radius: 50%; background: var(--ok); color: var(--surface); }
+.done-tick .tick-icon { width: 70%; height: 70%; }
+@media (prefers-reduced-motion: no-preference) {
+  .done-tick { animation: tick-pop 0.5s cubic-bezier(0.34, 1.56, 0.64, 1); }
+  .done-tick .tick-icon path { stroke-dasharray: 16; animation: tick-draw 0.4s 0.25s ease-out backwards; }
+}
+/* The email check, once the link was opened: a green tick by the heading, and the rest fades while the team opens. */
+#verify.confirmed h1 { display: flex; align-items: center; gap: 12px; }
+#verify > :is(p.muted, .card, #different) { transition: opacity 0.3s ease; }
+#verify.confirmed > :is(p.muted, .card, #different) { opacity: 0; }
+
+/* Getting started: a checklist with a progress bar. A done step keeps its name, greyed, with a green tick. */
 .getting-started { max-width: 640px; margin: 24px auto; }
 .getting-started[hidden] { display: none; }
+.gs-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.gs-head h2 { margin: 0; }
+.gs-bar { height: 6px; margin: 12px 0 20px; border-radius: 999px; background: var(--raised); overflow: hidden; }
+.gs-bar span { display: block; width: 0; height: 100%; border-radius: inherit; background: var(--ok); transition: width 0.6s cubic-bezier(0.22, 1, 0.36, 1); }
+.checks.gs { gap: 18px; font-size: 1rem; }
+.gs li > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.gs li p { margin: 0; }
+.gs .row { flex-wrap: wrap; margin-top: 4px; }
+.gs [data-state="ok"] strong { color: var(--muted); font-weight: 500; }
+.gs [data-state="ok"] :is(p, .row) { display: none; }
+.gs-done { display: flex; align-items: center; gap: 10px; margin: 20px 0 0; font-weight: 600; color: var(--ok); }
+.gs-done[hidden] { display: none; }
+
+/* The first time someone is on a team: the cube flies together from its three faces, dots burst out from behind it, then
+   the words rise in. The cube's box leaves room for the faces and dots, so they never pass over the text. */
+dialog.arrival { width: min(420px, calc(100% - 32px)); text-align: center; }
+.arrival .card { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 24px 24px 28px; }
+.arrival p { margin: 0; }
+.arrival h2 { margin: 0; font: 800 1.6rem/1.2 Orbitron, sans-serif; overflow-wrap: anywhere; }
+.eyebrow { font-size: 0.8125rem; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--accent); }
+.arrival-cube { position: relative; width: 180px; height: 160px; display: grid; place-items: center; }
+.arrival-cube svg.cube { position: relative; z-index: 1; width: 88px; height: 88px; overflow: visible; }
+.arrival-cube i { position: absolute; left: 50%; top: 50%; width: 10px; height: 10px; margin: -5px; border-radius: 50%; background: var(--accent); opacity: 0; }
+.arrival-cube i:nth-child(3n) { background: #eef1f8; }
+:root[data-theme="light"] .arrival-cube i:nth-child(3n) { background: #9cc2ff; }
+.kits { display: grid; gap: 10px; margin: 14px 0; }
+.kits button { display: grid; gap: 2px; justify-items: start; text-align: left; padding: 14px 16px; }
+/* The join QR on a white tile, so phones can read it in either theme. */
+.arrival-qr { margin: 4px 0; padding: 6px; border-radius: 14px; background: #fff; line-height: 0; }
+.arrival-qr canvas { display: block; width: 240px; height: 240px; }
+.arrival-steps { display: flex; flex-direction: column; gap: 8px; width: 100%; margin-top: 8px; }
+.arrival-steps button, .arrival .card > button:not(.link) { display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; }
+.arrival-steps svg { width: 18px; height: 18px; flex: none; }
+.arrival .card > button:not(.link) { margin-top: 8px; }
+@keyframes face-top { from { transform: translate(0, -190px); opacity: 0; } }
+@keyframes face-left { from { transform: translate(-165px, 95px); opacity: 0; } }
+@keyframes face-right { from { transform: translate(165px, 95px); opacity: 0; } }
+@keyframes tile-in { from { transform: scale(0.5); opacity: 0; } }
+@keyframes burst { from { transform: rotate(var(--a)) translateY(-30px) scale(1); opacity: 1; } 60% { opacity: 1; } to { transform: rotate(var(--a)) translateY(-70px) scale(0.3); opacity: 0; } }
+@media (prefers-reduced-motion: no-preference) {
+  .arrival-cube rect { transform-box: fill-box; transform-origin: center; animation: tile-in 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) backwards; }
+  .arrival-cube .top { animation: face-top 0.55s 0.15s cubic-bezier(0.34, 1.4, 0.64, 1) backwards; }
+  .arrival-cube .left { animation: face-left 0.55s 0.25s cubic-bezier(0.34, 1.4, 0.64, 1) backwards; }
+  .arrival-cube .right { animation: face-right 0.55s 0.35s cubic-bezier(0.34, 1.4, 0.64, 1) backwards; }
+  .arrival-cube .glyph { animation: fade-in 0.3s 0.85s backwards; }
+  .arrival-cube i { animation: burst 0.8s 0.8s cubic-bezier(0.22, 1, 0.36, 1); }
+  .arrival .card > :not(.arrival-cube) { animation: check-in 0.5s 1s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+  .arrival .card > :nth-child(3) { animation-delay: 1.08s; }
+  .arrival .card > :nth-child(4) { animation-delay: 1.16s; }
+  .arrival .card > :nth-child(n+5) { animation-delay: 1.24s; }
+}
+
+/* The quick tour: the screen dims except for a rounded hole around one control, with a bubble beside it. Both glide from one
+   control to the next. */
+dialog.tour { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; border: none; background: transparent; box-shadow: none; overflow: hidden; }
+dialog.tour::backdrop { background: transparent; backdrop-filter: none; }
+dialog.tour[open]:not(.tabpage) { animation: fade-in 0.25s ease-out; }
+.tour-spot { position: absolute; border-radius: 14px; box-shadow: 0 0 0 200vmax var(--backdrop), 0 0 0 3px var(--accent); pointer-events: none; }
+.tour-bubble { position: absolute; width: min(320px, calc(100vw - 24px)); background: var(--surface); border-radius: 16px; box-shadow: var(--float-shadow); }
+dialog .tour-bubble.card { padding: 18px 20px; }
+.tour-bubble h2 { margin: 2px 0 6px; }
+.tour-bubble p { margin: 0; }
+.tour-text { color: var(--muted); }
+.tour-actions { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-top: 16px; }
+.tour-actions .link { margin-right: auto; }
+@media (prefers-reduced-motion: no-preference) {
+  .tour.ready :is(.tour-spot, .tour-bubble) { transition: left 0.35s cubic-bezier(0.22, 1, 0.36, 1), top 0.35s cubic-bezier(0.22, 1, 0.36, 1), width 0.35s cubic-bezier(0.22, 1, 0.36, 1), height 0.35s cubic-bezier(0.22, 1, 0.36, 1); }
+}
 
 /* Form controls */
 input, select, textarea, button { font: inherit; color: inherit; }
@@ -240,6 +410,8 @@ option:is(:hover, :focus-visible) { background: var(--row-hover); outline: none;
 option:checked { background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent); }
 input::placeholder, textarea::placeholder { color: var(--placeholder); }
 input:focus, select:focus, textarea:focus { outline: none; box-shadow: var(--focus); }
+/* Text boxes show no ring when clicked into: the blinking cursor already shows where typing goes. A red ring for a bad value stays. */
+:is(input:not([type=checkbox], [type=radio], [type=range], [type=color], [type=file]), textarea):focus:not(.invalid) { box-shadow: var(--field-shadow); }
 :is(input, select, textarea).invalid { box-shadow: 0 0 0 2px var(--danger); }
 textarea { resize: vertical; font-family: ui-monospace, monospace; font-size: 0.85rem; }
 label[hidden] { display: none; }
@@ -388,6 +560,13 @@ button.icon:hover, button.icon[aria-expanded="true"] { background: var(--raised)
    in and lift away (.closing, added by main.js before it hides them); a details grows and shrinks (animateDetails in main.js). */
 @keyframes rise-in { from { opacity: 0; transform: translateY(12px) scale(0.96); } }
 @keyframes sink-away { to { opacity: 0; transform: translateY(12px) scale(0.96); } }
+/* Change messages slide in from the right edge and back out; on phones they rise from the bottom and sink away. */
+@keyframes slide-in { from { opacity: 0; transform: translateX(32px); } }
+@keyframes slide-away { to { opacity: 0; transform: translateX(32px); } }
+@media (max-width: 700px) {
+  @keyframes slide-in { from { opacity: 0; transform: translateY(12px) scale(0.96); } }
+  @keyframes slide-away { to { opacity: 0; transform: translateY(12px) scale(0.96); } }
+}
 @keyframes pop-in { from { opacity: 0; transform: scale(0.95); } }
 @keyframes pop-away { to { opacity: 0; transform: scale(0.95); } }
 @keyframes fade-in { from { opacity: 0; } }
@@ -395,8 +574,8 @@ button.icon:hover, button.icon[aria-expanded="true"] { background: var(--raised)
 @media (prefers-reduced-motion: no-preference) {
   .menu:not([hidden]), .filters:not([hidden]), .adder-page > .adder:not([hidden]) { transform-origin: top; animation: drop-down 0.28s cubic-bezier(0.2, 0.8, 0.3, 1); }
   .menu.closing, .filters.closing, .adder-page > .adder.closing { animation: lift-away 0.2s ease-in forwards; pointer-events: none; }
-  .toast:not([hidden]) { animation: rise-in 0.28s cubic-bezier(0.2, 0.8, 0.3, 1); }
-  .toast.closing { animation: sink-away 0.2s ease-in forwards; pointer-events: none; }
+  .toast { animation: slide-in 0.32s cubic-bezier(0.2, 0.8, 0.3, 1); }
+  .toast.closing { animation: slide-away 0.2s ease-in forwards; pointer-events: none; }
   dialog[open]:not(.tabpage) { animation: pop-in 0.28s cubic-bezier(0.2, 0.8, 0.3, 1); }
   dialog[open]:not(.tabpage)::backdrop { animation: fade-in 0.28s ease-out; }
   dialog[open].dialog-ghost { animation: pop-away 0.2s ease-in forwards; }
@@ -497,7 +676,7 @@ a.menu-item { min-height: 42px; border-radius: 10px; text-decoration: none; }
   #bulkbar #select-none { grid-area: clear; }
   #bulkbar #bulk-edit { grid-area: edit; }
   main:has(#bulkbar:not([hidden])) .toolbar #add { display: none; }
-  main:has(#bulkbar:not([hidden])) .toast { bottom: calc(124px + var(--tabs-h, 0px) + env(safe-area-inset-bottom)); }
+  main:has(#bulkbar:not([hidden])) .toasts { bottom: calc(124px + var(--tabs-h, 0px) + env(safe-area-inset-bottom)); }
   #app:has(#bulkbar:not([hidden])) { padding-bottom: calc(128px + var(--tabs-h, 0px)); }
 }
 
@@ -544,7 +723,15 @@ tbody tr.loading:hover { background: none; }
 .skeleton.row-photo { width: 44px; height: 44px; border-radius: 8px; }
 .skeleton.pill { width: 56px; height: 1.3rem; border-radius: 999px; }
 tr.loading .with-photo > div:last-child { flex: 1; min-width: 0; }
-td.qty .skeleton { width: 96px; height: 1.3em; }
+/* Each bar takes a line of text's height, and the stepper and Add to their real sizes, so rows keep their height when parts arrive. */
+tr.loading div.skeleton { margin: 0.33em 0; }
+tr.loading .skeleton.short { width: 32px; }
+tr.loading td:is([data-label="Part #"], [data-label="Location"], [data-label="Supplier"], [data-label="Category"]) div.skeleton:not(.short) { width: 96px; }
+tr.loading td.qty > .skeleton { display: inline-block; min-width: 0; padding: 0; vertical-align: middle; }
+tr.loading .skeleton.step { width: 32px; height: 32px; border-radius: 50%; }
+tr.loading .skeleton.count { width: 1.6rem; height: 1.3rem; margin: 0 8px; }
+tr.loading .skeleton.add-to { width: 72px; height: 26px; margin: 2px 0 0; border-radius: 8px; }
+tr.loading .tags .skeleton { margin: 0; }
 @keyframes shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
 @media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } }
 td.name { font-weight: 600; font-size: 1.05rem; }
@@ -554,10 +741,29 @@ a.part-link:hover { text-decoration: underline; }
 td.qty { white-space: nowrap; }
 td.qty span { display: inline-block; min-width: 3ch; text-align: center; font-size: 1.3rem; font-weight: 700; vertical-align: middle; }
 td.qty small.unit { margin: 0 4px 0 0; font-size: 0.8rem; }
+/* Low stock: the count turns red on a soft red pill, a stronger one when there are none. */
+td.qty > span { padding: 0 6px; border-radius: 8px; }
+td.qty:is(.low, .out) > span { color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, transparent); }
+td.qty.out > span { background: color-mix(in srgb, var(--danger) 20%, transparent); }
+/* Hover preview of a part (desktop): its photo, where it is and its notes, beside the name. */
+.peek { position: fixed; z-index: 30; display: flex; flex-direction: column; gap: 6px; width: 260px; padding: 12px; pointer-events: none; box-shadow: 0 10px 30px rgb(0 0 0 / 0.3); animation: peek-in 0.15s ease-out; }
+.peek[hidden] { display: none; }
+.peek-photo { width: 100%; height: 160px; object-fit: contain; border-radius: 8px; background: #fff; }
+.peek strong { font-size: 1rem; }
+.peek-place { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: 0.9rem; }
+.peek-place svg { width: 15px; height: 15px; flex: none; }
+.peek p { margin: 0; white-space: pre-line; display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
+@keyframes peek-in { from { opacity: 0; translate: 0 4px; } }
+@media (prefers-reduced-motion: reduce) { .peek { animation: none; } }
+/* What the search found, in names and part numbers. */
+mark { padding: 0 1px; border-radius: 3px; background: color-mix(in srgb, var(--accent) 28%, transparent); color: inherit; }
 td.name .notes { font-weight: 400; width: 0; min-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Status badges are squared with an outline (and an icon for low stock, to order and on order), so they never look like the round tag chips. */
 .badge { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; padding: 2px 8px 2px 6px; border-radius: 4px; background: var(--raised);  font-size: 0.8rem; font-weight: 600; line-height: 1.45; color: var(--muted); vertical-align: middle; }
 .tags .badge { margin-left: 0; }
+/* To order, on order, not started and in progress open their list in Orders or Make list. */
+button.badge { min-height: 0; border: none; box-shadow: none; font-family: inherit; cursor: pointer; }
+button.badge:hover { filter: brightness(1.25); text-decoration: underline; }
 .badge:is(.broken, .low) { color: var(--danger); background: color-mix(in srgb, var(--danger) 8%, transparent);  }
 .badge:is(.on-order, .damaged) { color: var(--pending); background: color-mix(in srgb, var(--pending) 8%, transparent);  }
 .badge:is(.to-order, .to-make) { color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent);  }
@@ -736,8 +942,11 @@ dialog:has(.part-form) { width: min(720px, calc(100% - 32px)); }
   td[data-label="In use"] .add-to { grid-column: 3; grid-row: 2; justify-self: end; margin: 2px 0 0 8px; }
   tr:has(td[data-label="In use"]) td.card-meta { grid-column: 2; }
   tbody tr.waiting { box-shadow: inset 3px 0 var(--pending); }
-  tr.loading td[data-label="In use"] { display: none; }
-  td.qty .skeleton { height: 40px; width: 120px; border-radius: 999px; }
+  tr.loading .skeleton.step { width: 40px; height: 40px; }
+  tr.loading .skeleton.step:last-child { grid-column: 3; }
+  tr.loading .skeleton.count { grid-area: 1 / 2 / 3; width: 2.4rem; margin: 0 4px; }
+  tr.loading td.card-meta { display: block; }
+  tr.loading td.card-meta div.skeleton { margin: 0.4em 0; }
   tbody tr.group { background: none; margin: 18px 0 8px; }
   tbody tr.group:hover { background: none; }
   tr.group th { display: block; padding: 0; border: none; }
@@ -780,6 +989,7 @@ dialog:has(.part-form) { width: min(720px, calc(100% - 32px)); }
 .order-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .order-tabs button { min-height: 38px; padding: 4px 6px; background: var(--field); font-size: 0.9rem; white-space: normal; line-height: 1.2; }
 .order-tabs button[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent); }
+@media (prefers-reduced-motion: no-preference) { .order-tabs button { transition: background-color 0.25s ease, color 0.25s ease; } }
 .tab-count { font-weight: 500; opacity: 0.75; }
 #clear-arrived, #clear-made { align-self: flex-end; }
 /* An order being changed keeps its item. */
@@ -1009,14 +1219,21 @@ details.adder:not([open]) { padding: 4px 0; border-color: transparent; backgroun
 :root[data-theme="light"] .status-banner.danger { color: #fff; }
 .status-banner.demo { background: var(--surface); color: var(--accent); border-bottom: 1px solid var(--border); }
 
-.toast {
+/* Change messages (offerUndo in main.js) stack in the bottom right corner, newest at the bottom; on phones, centered above Add. */
+.toasts {
   position: fixed;
-  /* Centered without left: 50%, which would cap the width at half the screen. */
-  left: 16px;
-  right: 16px;
-  margin: 0 auto;
-  width: fit-content;
-  bottom: calc(16px + var(--tabs-h, 0px) + env(safe-area-inset-bottom));
+  right: 24px;
+  bottom: calc(24px + var(--tabs-h, 0px) + env(safe-area-inset-bottom));
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  max-width: min(420px, calc(100vw - 32px));
+  pointer-events: none;
+}
+.toast {
+  pointer-events: auto;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -1025,9 +1242,9 @@ details.adder:not([open]) { padding: 4px 0; border-color: transparent; backgroun
   border: 1px solid transparent;
   border-radius: 14px;
   box-shadow: var(--float-shadow);
-  z-index: 6;
 }
-.toast[hidden] { display: none; }
+/* An older message, whose Undo went to a newer one, is plain text that leaves soon. */
+.toast:not(:has(button)) { padding-right: 16px; color: var(--muted); }
 /* Long part names wrap to two lines at most; Undo stays put. */
 .toast span {
   display: -webkit-box;
@@ -1037,9 +1254,9 @@ details.adder:not([open]) { padding: 4px 0; border-color: transparent; backgroun
   overflow-wrap: anywhere;
 }
 .toast button { flex: none; }
-/* On phones the toast sits above the floating Add button. */
+/* On phones the messages sit above the floating Add button. */
 @media screen and (max-width: 700px) {
-  .toast { bottom: calc(88px + env(safe-area-inset-bottom)); }
+  .toasts { left: 16px; right: 16px; margin: 0 auto; max-width: none; align-items: center; bottom: calc(88px + var(--tabs-h, 0px) + env(safe-area-inset-bottom)); }
 }
 .toast button.link { font-weight: 700; }
 
@@ -1071,6 +1288,6 @@ button:is(:not([class]), .secondary, .icon, .step, .danger, .active, #scan, #fil
 :is(#order-list, #build-list) button.danger, .menu-row button.icon, .members button.danger { box-shadow: none; }
 
 /* Surfaces rest on a soft shadow instead of a border. */
-:is(.card, .error, .problems, .guides-link, .filters, table, .catalog-search, .adder, .toast, .guide pre, .menu, .types label, .part-photo, .thumb, img.row-photo) { box-shadow: var(--card-shadow); }
+:is(.card, .error, .guides-link, .filters, table, .catalog-search, .adder, .toast, .guide pre, .menu, .types label, .part-photo, .thumb, img.row-photo) { box-shadow: var(--card-shadow); }
 .menu, dialog, .toast { box-shadow: var(--float-shadow); }
 @media (max-width: 700px) { tbody tr:is([data-id], .loading) { box-shadow: var(--card-shadow); } }

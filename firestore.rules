@@ -10,7 +10,7 @@ service cloud.firestore {
     // Each app has its own number. Add 1 to an app's number whenever its section changes, and to both when the shared
     // section changes. Each app is built with its number (vite.config.js) and, after sign-in, reads <name>/<number>;
     // if the team's published rules are older, that's denied and the app shows a banner linking to "Updating the rules".
-    function rulesVersion() { return 10; }
+    function rulesVersion() { return 11; }
     function scoutRulesVersion() { return 7; }
 
     function signedIn() {
@@ -240,15 +240,20 @@ service cloud.firestore {
     // An entry goes when it's old (a day short of the app's 30, so a device whose clock is a little fast can still clear
     // the trash), when it's brought back, or when the owner deletes it for good. The age is checked first, so clearing many
     // old entries in one write doesn't run into the rules' limit on reading other docs.
+    // Brought back with what the trash kept: only the edit stamp and a link to a project or part that's gone may differ.
     function restoredNow(entry) {
       let collection = {'part': 'parts', 'project': 'projects', 'order': 'orders'}[entry.kind];
-      return existsAfter(/databases/$(database)/documents/$(collection)/$(entry.docId));
+      let path = /databases/$(database)/documents/$(collection)/$(entry.docId);
+      return existsAfter(path)
+        && getAfter(path).data.diff(entry.data).affectedKeys().hasOnly(['updatedBy', 'updatedAt', 'projectId', 'source', 'partId']);
     }
     match /trash/{entryId} {
       allow read: if isMember();
       allow delete: if isMember()
         && (resource.data.deletedAt < request.time - duration.value(29, 'd') || restoredNow(resource.data) || isOwner());
+      // An entry already in the trash keeps what it holds (the same thing deleted twice, say from two devices offline).
       allow create, update: if isMember()
+        && (resource == null || (request.resource.data.data == resource.data.data && request.resource.data.uses == resource.data.uses))
         && request.resource.data.keys().hasOnly(['kind', 'docId', 'name', 'data', 'uses', 'deletedBy', 'deletedAt'])
         && request.resource.data.kind in ['part', 'project', 'order']
         && request.resource.data.docId is string

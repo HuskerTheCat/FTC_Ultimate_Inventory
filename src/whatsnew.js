@@ -1,5 +1,7 @@
 // What's new: WHATS-NEW.md from the repo's main branch, so every copy of the app shows the latest list without a new release.
-const WHATS_NEW_URL = 'https://raw.githubusercontent.com/HuskerTheCat/FTC_Ultimate_Inventory/main/WHATS-NEW.md';
+// The dev server shows this copy's own file instead, so a new section can be checked before it's pushed.
+const WHATS_NEW_URL = import.meta.env.DEV ? `${import.meta.env.BASE_URL}WHATS-NEW.md`
+  : 'https://raw.githubusercontent.com/HuskerTheCat/FTC_Ultimate_Inventory/main/WHATS-NEW.md';
 // The top section this device last opened, so ☰ shows a dot only when it changes.
 const SEEN_KEY = 'ftc-inventory-whats-new-seen';
 
