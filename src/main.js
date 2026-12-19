@@ -971,12 +971,27 @@ function playWelcome(created, name) {
     spark.style.setProperty('--a', `${i * 15 + (i % 2) * 7}deg`);
     spark.style.setProperty('--d', `${90 + (i * 37) % 70}px`);
   });
+  // It starts held on its first frame (the plain map) until the page is calm, a dozen smooth frames in a row (at most 3 s),
+  // so the inventory loading under it can't make it jump past its start.
+  intro.classList.add('held');
   document.body.append(intro);
-  return new Promise((done) => setTimeout(() => {
-    intro.classList.add('leaving');
-    setTimeout(() => intro.remove(), 450);
-    done();
-  }, WELCOME_MS));
+  return new Promise((done) => {
+    const play = () => {
+      intro.classList.remove('held');
+      setTimeout(() => {
+        intro.classList.add('leaving');
+        setTimeout(() => intro.remove(), 450);
+        done();
+      }, WELCOME_MS);
+    };
+    const start = performance.now();
+    const settle = (calm, last) => requestAnimationFrame((now) => {
+      calm = now - last < 34 ? calm + 1 : 0;
+      if (calm >= 12 || now - start > 3000) play();
+      else settle(calm, now);
+    });
+    settle(0, start);
+  });
 }
 
 // A new member's quick tour: a spotlight moves over each main control in turn, with a line about it.

@@ -386,6 +386,7 @@ dialog.arrival { width: min(420px, calc(100% - 32px)); text-align: center; }
 .welcome-team { max-width: min(900px, 100%); font: 800 clamp(2rem, 7vw, 3.6rem)/1.15 Orbitron, sans-serif; overflow-wrap: anywhere; perspective: 600px; }
 .welcome-team span { display: inline-block; animation: welcome-letter 0.7s cubic-bezier(0.2, 1.2, 0.4, 1) calc(1.55s + var(--i) * 45ms) backwards; }
 .welcome-hello { margin-top: 6px; color: var(--accent); font-size: 1.15rem; font-weight: 600; animation: check-in 0.6s cubic-bezier(0.22, 1, 0.36, 1) 2.3s backwards; }
+.welcome.held, .welcome.held *, .welcome.held *::before { animation-play-state: paused !important; }
 .welcome.leaving { pointer-events: none; animation: welcome-out 0.45s ease-in forwards; }
 @keyframes welcome-map { from { clip-path: circle(0% at 50% 50%); transform: scale(1.15); } to { clip-path: circle(75% at 50% 50%); } }
 @keyframes welcome-ring { from { transform: scale(0.2); opacity: 0.9; } to { transform: scale(7); opacity: 0; } }
