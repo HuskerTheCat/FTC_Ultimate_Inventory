@@ -363,7 +363,7 @@ dialog.arrival { width: min(420px, calc(100% - 32px)); text-align: center; }
 }
 
 /* The first sign-in's welcome (playWelcome), over everything, on the theme's contour map. Only plays without reduced motion. */
-.welcome { position: fixed; inset: 0; z-index: 200; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 24px; overflow: hidden; text-align: center; color: var(--text); background: linear-gradient(110deg, var(--topo-from) 20%, 68%, var(--topo-to) 100%); animation: fade-in 0.3s ease-out; }
+.welcome { position: fixed; inset: 0; z-index: 200; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 24px; overflow: hidden; text-align: center; color: var(--text); background: linear-gradient(110deg, var(--topo-from) 20%, 68%, var(--topo-to) 100%); } /* no fade in: it covers the inventory from its first frame */
 .welcome > * { position: relative; margin: 0; }
 .welcome-map { position: absolute; inset: 0; background: var(--topo-line); opacity: var(--topo-line-opacity); -webkit-mask: url(./topo.svg) center / max(100vw, 1280px) auto; mask: url(./topo.svg) center / max(100vw, 1280px) auto; animation: welcome-map 1.6s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
 .welcome-rings { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
