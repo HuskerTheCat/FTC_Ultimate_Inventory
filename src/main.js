@@ -952,8 +952,8 @@ function showArrival(kind, name) {
 
 // The first sign-in's welcome, over the whole screen, before the arrival card: the contour map ripples out from the middle,
 // the cube's three faces fly together and light up with a burst, then "Welcome to" and the team's name letter by letter.
-// About 3.5 s, and it can't be skipped by accident: it only ever plays once. Left out for people who prefer reduced motion.
-const WELCOME_MS = 3600;
+// About 5 s (the finished screen stays up about 2 s), and it can't be skipped by accident: it only ever plays once. Left out for people who prefer reduced motion.
+const WELCOME_MS = 4800;
 
 function playWelcome(created, name) {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return Promise.resolve();
