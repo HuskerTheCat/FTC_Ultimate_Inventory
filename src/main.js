@@ -9,7 +9,7 @@ import { BACKUP_COLLECTIONS, makeBackup, readBackup } from './backup.js';
 import { startStatusBanners, checkRules } from './status.js';
 import { hasUnseenNews, whatsNewHtml } from './whatsnew.js';
 import { RULES, consolePage, AUTH_PAGE, RULES_PAGE, AUTH_OFF_CODES, authProblem, databaseProblem } from './setup.js';
-import { CUBE, morphCube } from './cube.js';
+import { CUBE, CUBE_MARK, morphCube } from './cube.js';
 import { KITS } from './kits.js';
 import { openApp, prefetchApps } from './switching.js';
 import { PROGRAMS, recordTeam, recordDeletedTeam, findTeamProject, teamProject, sendBugReport, sendFeatureRequest } from './hub.js';
@@ -925,7 +925,7 @@ function showArrival(kind, name) {
     </form>`;
   // The join QR, big enough to scan from across the table. The join code's secret comes from the team, since this device
   // has already forgotten the one it was set up with (see forgetSecret).
-  if (created) fb.getTeam().then(async (team) => {
+  if (created && !DEMO) fb.getTeam().then(async (team) => {
     const link = `${WEB_URL}#join=${encodeJoinCode({ projectId: state.connection.config.projectId, secret: team.secret })}`;
     await QRCode.toCanvas(dialog.querySelector('canvas'), link, { width: 240, margin: 2 });
     const copy = dialog.querySelector('#arrival-link');
@@ -944,7 +944,39 @@ function showArrival(kind, name) {
     if (next === 'tour') startTour();
     else if (next) app.querySelector(next)?.click();
   }, { once: true });
-  dialog.showModal();
+  playWelcome(created, name).then(() => {
+    dialog.classList.add('after-welcome');
+    dialog.showModal();
+  });
+}
+
+// The first sign-in's welcome, over the whole screen, before the arrival card: the contour map ripples out from the middle,
+// the cube's three faces fly together and light up with a burst, then "Welcome to" and the team's name letter by letter.
+// About 3.5 s, and it can't be skipped by accident: it only ever plays once. Left out for people who prefer reduced motion.
+const WELCOME_MS = 3600;
+
+function playWelcome(created, name) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return Promise.resolve();
+  const letters = (text) => Array.from(text).map((c, i) => `<span style="--i: ${i}">${c === ' ' ? '&nbsp;' : esc(c)}</span>`).join('');
+  const intro = Object.assign(document.createElement('div'), { id: 'welcome', className: 'welcome' });
+  intro.setAttribute('role', 'status');
+  intro.innerHTML = `
+    <div class="welcome-map" aria-hidden="true"></div>
+    <div class="welcome-rings" aria-hidden="true"><i></i><i></i><i></i></div>
+    <div class="welcome-cube" aria-hidden="true">${CUBE_MARK}${'<b></b>'.repeat(24)}</div>
+    <p class="welcome-eyebrow">${created ? 'Your team is ready' : 'Welcome to'}</p>
+    <h1 class="welcome-team" aria-label="${esc(state.connection.teamName)}">${letters(state.connection.teamName)}</h1>
+    <p class="welcome-hello">${created ? `You’re the admin, ${esc(name)}` : `Glad you’re here, ${esc(name)}`}</p>`;
+  intro.querySelectorAll('.welcome-cube b').forEach((spark, i) => {
+    spark.style.setProperty('--a', `${i * 15 + (i % 2) * 7}deg`);
+    spark.style.setProperty('--d', `${90 + (i * 37) % 70}px`);
+  });
+  document.body.append(intro);
+  return new Promise((done) => setTimeout(() => {
+    intro.classList.add('leaving');
+    setTimeout(() => intro.remove(), 450);
+    done();
+  }, WELCOME_MS));
 }
 
 // A new member's quick tour: a spotlight moves over each main control in turn, with a line about it.
@@ -5237,6 +5269,8 @@ function openTeam() {
     if (arrived === 'created') localStorage.setItem(STARTED_KEY, state.connection.config.projectId);
     renderInventory();
     if (arrived) showArrival(arrived, name);
+    // ?demo&welcome (or &welcome=created) plays the first sign-in's welcome, to try it out.
+    else if (DEMO && new URLSearchParams(location.search).has('welcome')) showArrival(new URLSearchParams(location.search).get('welcome') || 'joined', name);
     // After the inventory is on screen, so an error from the central server shows in its banner.
     registerTeam(user).catch(showError);
     checkRules(fb).catch(showError);

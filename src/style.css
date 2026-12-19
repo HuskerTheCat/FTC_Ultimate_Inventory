@@ -362,6 +362,47 @@ dialog.arrival { width: min(420px, calc(100% - 32px)); text-align: center; }
   .arrival .card > :nth-child(n+5) { animation-delay: 1.24s; }
 }
 
+/* The first sign-in's welcome (playWelcome), over everything, on the theme's contour map. Only plays without reduced motion. */
+.welcome { position: fixed; inset: 0; z-index: 200; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 24px; overflow: hidden; text-align: center; color: var(--text); background: linear-gradient(110deg, var(--topo-from) 20%, 68%, var(--topo-to) 100%); animation: fade-in 0.3s ease-out; }
+.welcome > * { position: relative; margin: 0; }
+.welcome-map { position: absolute; inset: 0; background: var(--topo-line); opacity: var(--topo-line-opacity); -webkit-mask: url(./topo.svg) center / max(100vw, 1280px) auto; mask: url(./topo.svg) center / max(100vw, 1280px) auto; animation: welcome-map 1.6s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+.welcome-rings { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
+.welcome-rings i { position: absolute; left: -60px; top: -60px; width: 120px; height: 120px; border: 2px solid var(--accent); border-radius: 50%; opacity: 0; animation: welcome-ring 1.8s cubic-bezier(0.22, 1, 0.36, 1) 0.15s; }
+.welcome-rings i:nth-child(2) { animation-delay: 0.45s; }
+.welcome-rings i:nth-child(3) { animation-delay: 1.05s; }
+.welcome-cube { width: 200px; height: 190px; display: grid; place-items: center; margin-bottom: 10px; }
+.welcome-cube::before { content: ''; position: absolute; inset: -30px; border-radius: 50%; background: radial-gradient(closest-side, color-mix(in srgb, var(--accent) 70%, transparent), transparent); opacity: 0; animation: welcome-flash 1.1s ease-out 1.05s; }
+.welcome-cube svg { position: relative; width: 150px; height: auto; overflow: visible; animation: welcome-pop 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) 1.05s; }
+:root[data-theme="light"] .welcome-cube svg { filter: drop-shadow(0 10px 18px rgb(37 99 217 / 0.35)); } /* the white top on the light map */
+.welcome-cube g:is(.top, .left, .right) { transform-box: fill-box; transform-origin: center; }
+.welcome-cube .top { animation: welcome-top 0.75s cubic-bezier(0.2, 1.25, 0.4, 1) 0.35s backwards; }
+.welcome-cube .left { animation: welcome-left 0.75s cubic-bezier(0.2, 1.25, 0.4, 1) 0.5s backwards; }
+.welcome-cube .right { animation: welcome-right 0.75s cubic-bezier(0.2, 1.25, 0.4, 1) 0.65s backwards; }
+.welcome-cube .glyph { stroke-dasharray: 700; animation: welcome-draw 0.7s ease-out 1.1s backwards; }
+.welcome-cube b { position: absolute; left: 50%; top: 50%; width: 8px; height: 8px; margin: -4px; border-radius: 50%; background: var(--accent); opacity: 0; animation: welcome-spark 1s cubic-bezier(0.22, 1, 0.36, 1) 1.05s; }
+.welcome-cube b:nth-of-type(3n) { background: var(--text); width: 5px; height: 5px; margin: -2.5px; }
+.welcome-cube b:nth-of-type(4n) { animation-delay: 1.15s; }
+.welcome-eyebrow { color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.3em; animation: welcome-eyebrow 0.7s cubic-bezier(0.22, 1, 0.36, 1) 1.35s backwards; }
+.welcome-team { max-width: min(900px, 100%); font: 800 clamp(2rem, 7vw, 3.6rem)/1.15 Orbitron, sans-serif; overflow-wrap: anywhere; perspective: 600px; }
+.welcome-team span { display: inline-block; animation: welcome-letter 0.7s cubic-bezier(0.2, 1.2, 0.4, 1) calc(1.55s + var(--i) * 45ms) backwards; }
+.welcome-hello { margin-top: 6px; color: var(--accent); font-size: 1.15rem; font-weight: 600; animation: check-in 0.6s cubic-bezier(0.22, 1, 0.36, 1) 2.3s backwards; }
+.welcome.leaving { pointer-events: none; animation: welcome-out 0.45s ease-in forwards; }
+@keyframes welcome-map { from { clip-path: circle(0% at 50% 50%); transform: scale(1.15); } to { clip-path: circle(75% at 50% 50%); } }
+@keyframes welcome-ring { from { transform: scale(0.2); opacity: 0.9; } to { transform: scale(7); opacity: 0; } }
+@keyframes welcome-top { from { transform: translate(0, -520px) rotate(-25deg); opacity: 0; } }
+@keyframes welcome-left { from { transform: translate(-560px, 300px) rotate(30deg); opacity: 0; } }
+@keyframes welcome-right { from { transform: translate(560px, 300px) rotate(-30deg); opacity: 0; } }
+@keyframes welcome-draw { from { stroke-dashoffset: 700; } }
+@keyframes welcome-pop { 40% { transform: scale(1.1); filter: drop-shadow(0 0 24px var(--accent)); } }
+@keyframes welcome-flash { 30% { opacity: 1; transform: scale(1.2); } to { opacity: 0; transform: scale(1.8); } }
+@keyframes welcome-spark { from { transform: rotate(var(--a)) translateY(-30px) scale(1.2); opacity: 1; } 70% { opacity: 1; } to { transform: rotate(var(--a)) translateY(calc(-1 * var(--d))) scale(0); opacity: 0; } }
+@keyframes welcome-eyebrow { from { opacity: 0; letter-spacing: 0.9em; } }
+@keyframes welcome-letter { from { opacity: 0; transform: translateY(0.7em) rotateX(80deg); filter: blur(6px); } 60% { text-shadow: 0 0 22px var(--accent); } }
+@keyframes welcome-out { to { opacity: 0; transform: scale(1.04); } }
+/* Right after the welcome, the card skips its own cube building and comes straight in. */
+.arrival.after-welcome .arrival-cube :is(rect, g, path, i) { animation: none; }
+.arrival.after-welcome .card > :not(.arrival-cube) { animation-delay: 0.1s; }
+
 /* The quick tour: the screen dims except for a rounded hole around one control, with a bubble beside it. Both glide from one
    control to the next. */
 dialog.tour { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; border: none; background: transparent; box-shadow: none; overflow: hidden; }
