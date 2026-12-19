@@ -382,10 +382,11 @@ dialog.arrival { width: min(420px, calc(100% - 32px)); text-align: center; }
 .welcome-cube b { position: absolute; left: 50%; top: 50%; width: 8px; height: 8px; margin: -4px; border-radius: 50%; background: var(--accent); opacity: 0; animation: welcome-spark 1s cubic-bezier(0.22, 1, 0.36, 1) 1.05s; }
 .welcome-cube b:nth-of-type(3n) { background: var(--text); width: 5px; height: 5px; margin: -2.5px; }
 .welcome-cube b:nth-of-type(4n) { animation-delay: 1.15s; }
-.welcome-eyebrow { color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.3em; animation: welcome-eyebrow 0.7s cubic-bezier(0.22, 1, 0.36, 1) 1.35s backwards; }
+.welcome-eyebrow { color: color-mix(in srgb, var(--text) 80%, transparent); font-weight: 600; text-transform: uppercase; letter-spacing: 0.3em; animation: welcome-eyebrow 0.7s cubic-bezier(0.22, 1, 0.36, 1) 1.35s backwards; }
 .welcome-team { max-width: min(900px, 100%); font: 800 clamp(2rem, 7vw, 3.6rem)/1.15 Orbitron, sans-serif; overflow-wrap: anywhere; perspective: 600px; }
 .welcome-team span { display: inline-block; animation: welcome-letter 0.7s cubic-bezier(0.2, 1.2, 0.4, 1) calc(1.55s + var(--i) * 45ms) backwards; }
-.welcome-hello { margin-top: 6px; color: var(--accent); font-size: 1.15rem; font-weight: 600; animation: check-in 0.6s cubic-bezier(0.22, 1, 0.36, 1) 2.3s backwards; }
+/* On a pill, so it reads over the contour lines in both themes. */
+.welcome-hello { margin-top: 10px; padding: 6px 18px; border-radius: 999px; background: color-mix(in srgb, var(--surface) 85%, transparent); box-shadow: 0 4px 16px rgb(0 0 0 / 0.18); color: var(--text); font-size: 1.1rem; font-weight: 600; animation: check-in 0.6s cubic-bezier(0.22, 1, 0.36, 1) 2.3s backwards; }
 .welcome.held, .welcome.held *, .welcome.held *::before { animation-play-state: paused !important; }
 .welcome.leaving { pointer-events: none; animation: welcome-out 0.45s ease-in forwards; }
 @keyframes welcome-map { from { clip-path: circle(0% at 50% 50%); transform: scale(1.15); } to { clip-path: circle(75% at 50% 50%); } }
