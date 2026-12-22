@@ -97,12 +97,12 @@ const ICON_QR = icon('<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14
 const ICON_TRASH = icon('<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"/>');
 // A truck for "Ordered" (it's on its way) and a box for "Arrived" (it's in stock), like the inventory badges.
 const ICON_TRUCK = icon('<path d="M2 5h12v11H2zM14 9h4l4 4v3h-8"/><circle cx="6.5" cy="18.5" r="2"/><circle cx="17.5" cy="18.5" r="2"/>');
-const ICON_BOX = icon('<path d="M21 8 12 3 3 8v8l9 5 9-5Z"/><path d="m3 8 9 5 9-5M12 13v8"/>');
+const ICON_BOX = icon('<path d="M19.79 7.5 12 3 4.21 7.5v9L12 21l7.79-4.5Z"/><path d="M4.21 7.5 12 12l7.79-4.5M12 12v9"/>');
 // A play triangle for "Start" and a check for "Made" on the make list.
 const ICON_PLAY = icon('<path d="M7 4v16l13-8Z"/>');
 const ICON_CHECK = icon('<path d="M20 6 9 17l-5-5"/>');
 // Menu icons.
-const ICON_CART = icon('<circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2 2h2.5l2.7 12.4a2 2 0 0 0 2 1.6h9.6a2 2 0 0 0 2-1.6L22 7H5.1"/>');
+const ICON_CART = icon('<circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2 2h2.5l2.7 12.4a2 2 0 0 0 2 1.6h9.6a2 2 0 0 0 2-1.6L22 7H5.59"/>');
 const ICON_HAMMER = icon('<path d="m15 12-8.5 8.5a2.12 2.12 0 0 1-3-3L12 9"/><path d="M17.64 15 22 10.64"/><path d="m20.91 11.7-1.25-1.25a2 2 0 0 1-.59-1.42V7.83l-2.44-2.44A6 6 0 0 0 12.4 3.6h-.8l.88.88A6 6 0 0 1 14 8.1v1.56l2 2h1.17a2 2 0 0 1 1.41.59l1.25 1.25"/>');
 const ICON_HISTORY = icon('<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l4 2"/>');
 const ICON_DOWNLOAD = icon('<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/>');
@@ -1203,7 +1203,7 @@ function renderInventory() {
     const more = e.target.closest('[data-more]')?.dataset.more;
     if (more) return openListDialog(state.projects.find((p) => p.id === more));
     const id = e.target.closest('[data-project]')?.dataset.project;
-    if (id) switchProject(id);
+    if (id) swapProject(id);
   };
   app.querySelector('#filters-toggle').onclick = toggleFilters;
   app.querySelector('.tabs').onclick = (e) => {
@@ -1219,18 +1219,18 @@ function renderInventory() {
   app.querySelector('#search').oninput = (e) => { state.search = e.target.value; renderRows(); };
   app.querySelector('#elsewhere').onclick = (e) => {
     const id = e.target.dataset.searchIn;
-    if (id) switchProject(id, state.search);
+    if (id) swapProject(id, state.search);
   };
-  app.querySelector('#category').onchange = (e) => { state.category = e.target.value; renderRows(); };
-  app.querySelector('#location').onchange = (e) => { state.location = e.target.value; renderRows(); };
-  app.querySelector('#tag').onchange = (e) => { state.tag = e.target.value; renderRows(); };
-  app.querySelector('#made').onchange = (e) => { state.made = e.target.value; renderRows(); };
-  app.querySelector('#low').onclick = () => { state.low = !state.low; renderRows(); };
+  app.querySelector('#category').onchange = (e) => reorderRows(() => { state.category = e.target.value; });
+  app.querySelector('#location').onchange = (e) => reorderRows(() => { state.location = e.target.value; });
+  app.querySelector('#tag').onchange = (e) => reorderRows(() => { state.tag = e.target.value; });
+  app.querySelector('#made').onchange = (e) => reorderRows(() => { state.made = e.target.value; });
+  app.querySelector('#low').onclick = () => reorderRows(() => { state.low = !state.low; });
   app.querySelector('#reset-filters').onclick = resetFilters;
   app.querySelector('#print-labels').onclick = openLabelsDialog;
-  app.querySelector('#sort').onchange = (e) => { Object.assign(state, { sort: e.target.value, sortDir: 1 }); renderRows(); };
-  app.querySelector('#sort-dir').onclick = () => { state.sortDir = -state.sortDir; renderRows(); };
-  app.querySelector('#group').onchange = (e) => { state.group = e.target.value; renderRows(); };
+  app.querySelector('#sort').onchange = (e) => reorderRows(() => Object.assign(state, { sort: e.target.value, sortDir: 1 }));
+  app.querySelector('#sort-dir').onclick = () => reorderRows(() => { state.sortDir = -state.sortDir; });
+  app.querySelector('#group').onchange = (e) => reorderRows(() => { state.group = e.target.value; });
   app.querySelector('#print-inventory').onclick = printInventory;
   app.querySelector('#unpack-all').onclick = unpackAll;
   app.querySelector('#export-csv').onclick = exportCsv;
@@ -1255,9 +1255,11 @@ function renderInventory() {
   app.querySelector('#feature').onclick = openFeatureRequest;
   app.querySelector('#shortcuts').onclick = openShortcuts;
   app.querySelector('#theme').onclick = (e) => {
-    const theme = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+    const theme = (localStorage.getItem(THEME_KEY) ?? 'dark') === 'light' ? 'dark' : 'light'; // the page's may not have changed yet
     localStorage.setItem(THEME_KEY, theme);
-    setTheme(theme);
+    // The whole screen crossfades into the other theme, unless motion is reduced.
+    if (!document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) setTheme(theme);
+    else document.startViewTransition(() => setTheme(theme)).ready.catch(() => {}); // a quick second tap skips the first fade
     e.currentTarget.setAttribute('aria-checked', String(theme === 'light'));
   };
   // Restarts the app, since wiping the data kept on this device shuts down its connection to Firebase.
@@ -1279,15 +1281,14 @@ function renderInventory() {
     const key = e.target.closest('th')?.querySelector('[data-sort]')?.dataset.sort;
     if (!key) return;
     // Tapping the sorted column again reverses it.
-    Object.assign(state, { sort: key, sortDir: key === state.sort ? -state.sortDir : 1 });
-    renderRows();
+    reorderRows(() => Object.assign(state, { sort: key, sortDir: key === state.sort ? -state.sortDir : 1 }));
   };
   // A photo that can't load (offline) leaves an empty space, so the names stay lined up.
   app.querySelector('#rows').addEventListener('error', (e) => (e.target.style.visibility = 'hidden'), true);
   wireTouchGestures();
   app.querySelector('#rows').onclick = (e) => {
     if (e.target.closest('a') || performance.now() - swipedAt < 400) return;
-    if (e.target.dataset.project) return switchProject(e.target.dataset.project);
+    if (e.target.dataset.project) return swapProject(e.target.dataset.project);
     const row = e.target.closest('tr[data-id]');
     if (!row) return;
     if (state.selected) return toggleSelected(row.dataset.id);
@@ -1508,6 +1509,8 @@ function showTab(id) {
   const oldHeight = oldPage.getBoundingClientRect().height;
   const oldCard = pageCard(oldPage)?.getBoundingClientRect();
   if (page.open) page.close();
+  // The old page stops following changes here, not on its close event: that comes later, once the next page already follows.
+  Object.assign(state, { onOrdersChange: null, onBuildsChange: null, onLocationsPageChange: null });
   inventoryPage.hidden = id !== 'inventories';
   TABS.find((tab) => tab.id === id).open?.();
   // Switching tabs, the cards and bars of the new page stay solid and reshape (below), and what's on them fades in once the
@@ -1669,54 +1672,80 @@ function fadingCopy(main) {
   return copy;
 }
 
-// Switching between To order, Ordered and Arrived (or the make list's tabs): the chosen tab lights up at once, what's under
-// the tabs fades out, the card stretches or shrinks to the new list, and the new items settle in. A second click meanwhile
-// switches straight away.
+// Switching between To order, Ordered and Arrived (or the make list's tabs): the chosen tab lights up at once and the list
+// under the tabs swaps (swapContent).
 function switchListTab(card, button, change) {
   for (const tab of card.querySelectorAll('.order-tabs [data-tab]')) tab.setAttribute('aria-pressed', String(tab === button));
-  const pieces = () => [...card.querySelector(':scope > .order-tabs + ul').children,
-    ...card.querySelectorAll(':scope > .order-tabs + ul ~ :not(:last-child, [hidden])')];
+  swapContent(card, () => [...card.querySelector(':scope > .order-tabs + ul').children,
+    ...card.querySelectorAll(':scope > .order-tabs + ul ~ :not(:last-child, [hidden])')], change);
+}
+
+// Swaps what's in a box: its pieces fade out quickly, change() redraws, the box stretches or shrinks to the new size (from
+// no further down than the bottom of the screen, since a change below can't be seen) and the new pieces settle in. A second
+// swap meanwhile happens straight away.
+function swapContent(box, pieces, change) {
   const finish = () => {
-    clearTimeout(card.listTimer);
-    card.listFades?.forEach((fade) => fade.cancel());
-    card.listFades = null;
+    clearTimeout(box.swapTimer);
+    box.swapFades?.forEach((fade) => fade.cancel());
+    box.swapFades = null;
   };
-  if (card.listFades || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  if (box.swapFades || matchMedia('(prefers-reduced-motion: reduce)').matches) {
     finish();
     return change();
   }
-  card.listFades = pieces().map((el) => el.animate([{ opacity: 1 }, { opacity: 0, transform: 'translateY(-4px)' }],
+  box.swapFades = pieces().map((el) => el.animate([{ opacity: 1 }, { opacity: 0, transform: 'translateY(-4px)' }],
     { duration: 120, easing: 'ease-in', fill: 'forwards' }));
-  card.listTimer = setTimeout(() => {
+  box.swapTimer = setTimeout(() => {
     finish();
-    const before = card.getBoundingClientRect().height;
+    const { top, height } = box.getBoundingClientRect();
+    const before = Math.min(height, innerHeight - top);
     change();
-    const after = card.getBoundingClientRect().height;
-    const timing = { duration: 360, easing: 'cubic-bezier(0.33, 1, 0.68, 1)' };
     pieces().forEach((el, i) => el.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }],
-      { duration: 280, delay: Math.min(i, 6) * 30, easing: timing.easing, fill: 'backwards' }));
-    if (Math.abs(after - before) < 2) return;
-    card.heightAnimation?.cancel();
-    Object.assign(card.style, { overflowY: 'clip', boxSizing: 'border-box' });
-    const grow = card.animate([{ height: `${before}px` }, { height: `${after}px` }], timing);
-    card.heightAnimation = grow;
-    const done = () => { if (card.heightAnimation === grow) Object.assign(card.style, { overflowY: '', boxSizing: '' }); };
-    grow.finished.then(done, done);
+      { duration: 280, delay: Math.min(i, 6) * 30, easing: 'cubic-bezier(0.33, 1, 0.68, 1)', fill: 'backwards' }));
+    growBox(box, before);
   }, 120);
 }
 
-// Opening an inventory, project or packing list (from a link, a scan or a search) shows it in Inventories.
+// Stretches or shrinks a box from the height it had before a redraw to the height it has now.
+function growBox(box, before) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  box.heightAnimation?.cancel(); // before measuring, or one still playing would give its own height
+  const after = box.getBoundingClientRect().height;
+  if (!(before > 0) || Math.abs(after - before) < 2) return;
+  Object.assign(box.style, { overflowY: 'clip', boxSizing: 'border-box' });
+  const grow = box.animate([{ height: `${before}px` }, { height: `${after}px` }], { duration: 360, easing: 'cubic-bezier(0.33, 1, 0.68, 1)' });
+  box.heightAnimation = grow;
+  const done = () => { if (box.heightAnimation === grow) Object.assign(box.style, { overflowY: '', boxSizing: '' }); };
+  grow.finished.then(done, done);
+}
+
+// Opening an inventory, project or packing list (from a link, a scan or a search) shows it in Inventories, straight away:
+// what opens it often goes on to filter it or open a part in it.
 function switchProject(id, search = '') {
+  const page = app.querySelector('#inventory-page');
+  clearTimeout(page.swapTimer); // a swap still fading out would switch back to its own list
+  page.swapFades?.forEach((fade) => fade.cancel());
+  page.swapFades = null;
   showTab('inventories');
   Object.assign(state, { projectId: id, search, category: '', location: '', tag: '', made: '', low: false, sort: 'name', sortDir: 1, selected: null });
   app.querySelector('#search').value = search;
   renderRows();
 }
 
+// The same from a tap on Inventories (the picker, a badge, "Also found in") or for a list just made: the old list fades out
+// and the new one settles in, while the picker and toolbar stay put.
+function swapProject(id, search = '') {
+  const page = app.querySelector('#inventory-page');
+  if (page.hidden || id === state.projectId || state.loaded.size < 4) return switchProject(id, search);
+  swapContent(page, () => [...page.querySelectorAll(':scope > :is(#packed-count, #add-more, #empty, #elsewhere, #getting-started):not([hidden]), :scope > table > *')],
+    () => switchProject(id, search));
+}
+
 function resetFilters() {
-  Object.assign(state, DEFAULT_FILTERS);
-  app.querySelector('#search').value = '';
-  renderRows();
+  reorderRows(() => {
+    Object.assign(state, DEFAULT_FILTERS);
+    app.querySelector('#search').value = '';
+  });
 }
 
 function renderFilter(id, label, values, selected, text = (v) => v) {
@@ -2093,7 +2122,7 @@ function renderRows() {
   // Names line up beside the photos, so every row keeps room for one when any part on screen has a photo.
   const photos = rows.some((p) => catalogImage(p.partNumber));
   app.querySelector('#rows').innerHTML = groupRows(rows).map(([name, group]) =>
-    (name ? `<tr class="group"><th colspan="${columns.length + (state.selected ? 1 : 0)}">${esc(name)} <span class="muted small">${countParts(group.length)}</span></th></tr>` : '')
+    (name ? `<tr class="group" data-group="${esc(name)}"><th colspan="${columns.length + (state.selected ? 1 : 0)}">${esc(name)} <span class="muted small">${countParts(group.length)}</span></th></tr>` : '')
     + group.map((p) => rowHtml(p, columns, photos)).join('')).join('');
   restoreFocus();
   bumpCounts(all);
@@ -2161,6 +2190,52 @@ function bumpCounts(rows) {
       { transform: `translateY(${bump.up ? -4 : 4}px) scale(1.28)`, offset: 0.3 },
       { transform: 'none' },
     ], { duration: BUMP_MS, delay: bump.start - now, easing: 'cubic-bezier(0.2, 0.8, 0.3, 1)' });
+  }
+}
+
+// Redraws the parts (after change(), which may sort, group or filter them) with each one gliding to its new place.
+function reorderRows(change) {
+  // Table rows are see-through, so they get the table's color while they pass over each other. A phone's cards have their own.
+  const table = getComputedStyle(app.querySelector('#inventory-page > table')).backgroundColor;
+  glideItems(() => [...app.querySelectorAll('#rows tr')], () => { change?.(); renderRows(); },
+    table === 'rgba(0, 0, 0, 0)' ? {} : { backgroundColor: table });
+}
+
+// Redraws an order or make list after a change, with its items gliding to their new places and its card reshaping.
+function glideListItems(card, list, render) {
+  const before = card.getBoundingClientRect().height;
+  glideItems(() => [...list.children], render);
+  growBox(card, before);
+}
+
+// Redraws a list with change(). The items (known by data-id, group headings by data-group) that stay on screen glide from
+// their old places to their new ones. One that comes from or goes to somewhere off screen fades while it slides a short way in
+// that direction, so the list never looks empty. The other items aren't animated at all, so long lists stay smooth. New items
+// fade in. The server confirming a change redraws the list again: what's still moving or fading then carries on.
+function glideItems(items, change, solid = {}) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return change();
+  const key = (el) => el.dataset.id ?? (el.dataset.group === undefined ? undefined : `group ${el.dataset.group}`);
+  const was = new Map(items().map((el) => [key(el), { from: el.getBoundingClientRect().top, fade: el.fade?.playState === 'running' ? el.fade.currentTime : null }]));
+  change();
+  const timing = { duration: 420, easing: 'cubic-bezier(0.33, 1, 0.68, 1)' };
+  // Every place is read before anything is animated: mixing the two makes the browser lay out the whole list again each time.
+  for (const [el, { top, height }] of items().map((item) => [item, item.getBoundingClientRect()])) {
+    const onScreen = (y) => y > -height && y < innerHeight;
+    const { from, fade } = (key(el) !== undefined && was.get(key(el))) || {};
+    if ((from === undefined || fade !== null) && onScreen(top)) {
+      el.fade = el.animate([{ opacity: 0 }, { opacity: 1 }], timing);
+      el.fade.currentTime = fade ?? 0;
+    }
+    if (from === undefined || Math.abs(from - top) < 1) continue;
+    const slide = Math.sign(top - from) * 90;
+    if (onScreen(from) && onScreen(top)) {
+      const color = el.dataset.id ? solid : {}; // headings have their own
+      el.animate([{ transform: `translateY(${from - top}px)`, ...color }, { transform: 'none', ...color }], timing);
+    } else if (onScreen(top)) {
+      el.animate([{ opacity: 0, transform: `translateY(${-slide}px)` }, { opacity: 1, transform: 'none' }], timing);
+    } else if (onScreen(from)) {
+      el.animate([{ opacity: 1, transform: `translateY(${from - top}px)` }, { opacity: 0, transform: `translateY(${from - top + slide}px)` }], { ...timing, duration: 180 });
+    }
   }
 }
 
@@ -3504,7 +3579,6 @@ function openLocationsPage() {
   renderLocations();
   // Its own hook, since the grid and part dialogs opened over this page use onLocationsChange.
   state.onLocationsPageChange = renderLocations;
-  dialog.addEventListener('close', () => { state.onLocationsPageChange = null; }, { once: true });
   dialog.show();
 }
 
@@ -3740,7 +3814,7 @@ function openOrdersPage() {
       const part = state.parts.find((p) => p.id === o.partId);
       const details = [o.partNumber, o.supplier, part ? `have ${part.quantity}` : 'new part'].filter(Boolean).map((d) => `<span>${esc(d)}</span>`);
       if (o.link) details.push(`<a href="${esc(o.link)}" target="_blank" rel="noopener">Link ↗</a>`);
-      return `<li>
+      return `<li data-id="${esc(o.id)}">
         <span class="order-text" data-edit="${esc(o.id)}"><strong>${esc(o.name)}</strong> ×${o.quantity} <span class="muted small order-details">${details.join(' · ')}</span>${o.notes ? `<span class="small order-notes">${esc(o.notes)}</span>` : ''}</span>
         <span class="row">
           ${next(o)}
@@ -3807,8 +3881,7 @@ function openOrdersPage() {
     form.quantity.focus();
   };
   renderOrders();
-  state.onOrdersChange = renderOrders;
-  dialog.addEventListener('close', () => { state.onOrdersChange = null; }, { once: true });
+  state.onOrdersChange = () => glideListItems(form, list, renderOrders);
   dialog.show();
 }
 
@@ -3958,7 +4031,7 @@ function openBuildsPage() {
       const part = state.parts.find((p) => p.id === b.partId);
       const details = (part ? [MADE[part.made] ?? 'Vendor', part.material, `have ${part.quantity}`] : ['part deleted']).filter(Boolean).map((d) => `<span>${esc(d)}</span>`);
       if (part?.link) details.push(`<a href="${esc(part.link)}" target="_blank" rel="noopener">File ↗</a>`);
-      return `<li>
+      return `<li data-id="${esc(b.id)}">
         <span class="order-text" data-edit="${esc(b.id)}"><strong>${esc(b.name)}</strong> ×${b.quantity} <span class="muted small order-details">${details.join(' · ')}</span>${b.notes ? `<span class="small order-notes">${esc(b.notes)}</span>` : ''}</span>
         <span class="row">
           ${next(b)}
@@ -4013,8 +4086,7 @@ function openBuildsPage() {
     form.quantity.focus();
   };
   renderBuilds();
-  state.onBuildsChange = renderBuilds;
-  dialog.addEventListener('close', () => { state.onBuildsChange = null; }, { once: true });
+  state.onBuildsChange = () => glideListItems(form, list, renderBuilds);
   dialog.show();
 }
 
@@ -5196,6 +5268,12 @@ function labelFromLink() {
   state.pendingLink = params;
 }
 
+// Redraws the parts when the team's data changes: added, deleted and moved ones glide or fade. The first time, they just appear.
+function redrawRows() {
+  if (app.querySelector('#rows tr[data-id], #empty:not([hidden])')) reorderRows();
+  else renderRows();
+}
+
 function dataChanged(key, docs) {
   state[key] = docs;
   state.loaded.add(key);
@@ -5203,11 +5281,11 @@ function dataChanged(key, docs) {
     docs.sort((a, b) => (a.id === fb.MAIN_PROJECT ? -1 : b.id === fb.MAIN_PROJECT ? 1 : a.name.localeCompare(b.name)));
     if (!currentProject()) state.projectId = fb.MAIN_PROJECT;
     if (project(state.newProjectId)) {
-      switchProject(state.newProjectId);
+      swapProject(state.newProjectId);
       state.newProjectId = null;
     }
   }
-  renderRows();
+  redrawRows();
   state.picker?.();
   state.onLocationsChange?.();
   state.onLocationsPageChange?.();
@@ -5309,7 +5387,7 @@ function openTeam() {
     stopWatching = [
       fb.watchMembers((members) => {
         state.members = members;
-        renderRows();
+        redrawRows();
         state.onMembersChange?.();
       }, onError),
       fb.watchProjects((docs) => dataChanged('projects', docs), onError),
@@ -5318,14 +5396,14 @@ function openTeam() {
       fb.watchLocations((docs) => dataChanged('locations', docs.sort((a, b) => naturalCompare(a.name, b.name))), onError),
       fb.watchOrders((docs) => {
         state.orders = docs;
-        renderRows();
+        redrawRows();
         state.picker?.();
         state.onOrdersChange?.();
       }, onError),
       // Teams whose published rules are older than the make list can't read it yet; the rules banner asks for an update.
       fb.watchBuilds((docs) => {
         state.builds = docs;
-        renderRows();
+        redrawRows();
         state.onBuildsChange?.();
       }, (error) => (error.code === 'permission-denied' ? null : showError(error))),
       fb.watchPrinted((docs) => { state.printed = new Set(docs.map((d) => d.id)); }, onError),
