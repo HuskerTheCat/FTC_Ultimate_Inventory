@@ -15,15 +15,22 @@ async function fetchSections() {
   return text.slice(start + 1);
 }
 
-const topSection = (sections) => sections.split(/\n(?=## )/)[0].trim();
+const splitSections = (sections) => sections.split(/\n(?=## )/);
+const topSection = (sections) => splitSections(sections)[0].trim();
+// A version is a patch when its heading ends in "· Patch", otherwise an update.
+const PATCH = /^(## .*?)\s*· *patch\s*$/im;
 
 export async function hasUnseenNews() {
   return topSection(await fetchSections()) !== localStorage.getItem(SEEN_KEY);
 }
 
-// The sections as HTML, links opening outside the app. Opening them counts as seen.
+// The sections as HTML, each marked as an update or a patch, links opening outside the app. Opening them counts as seen.
 export async function whatsNewHtml() {
   const [sections, { marked }] = await Promise.all([fetchSections(), import('marked')]);
   localStorage.setItem(SEEN_KEY, topSection(sections));
-  return marked.parse(sections).replaceAll('<a href=', '<a target="_blank" rel="noopener" href=');
+  return splitSections(sections).map((section) => {
+    const kind = PATCH.test(section) ? 'Patch' : 'Update';
+    const html = marked.parse(section.replace(PATCH, '$1')).replace('</h2>', ` <span class="kind">${kind}</span></h2>`);
+    return `<section class="${kind.toLowerCase()}">${html}</section>`;
+  }).join('').replaceAll('<a href=', '<a target="_blank" rel="noopener" href=');
 }

@@ -4,7 +4,15 @@ The app's ☰ → What's new shows every `## ` section here, newest first. A blu
 
 Before running **Build apps**, add the version's section at the top, e.g. `## v0.6.4 · Oct 25, 2026`. Build apps uses that section as the release notes, and stops if it's missing.
 
+For a patch, end the heading with `· Patch`, e.g. `## v0.7.2 · Jan 5, 2027 · Patch`. It then shows as a small gray note labeled Patch; every other version shows as an Update.
+
 List only the bigger changes every user would notice. Small or technical changes go under one last line: `- Bug fixes and small improvements.`
+
+## v0.7.2 · Dec 22, 2026 · Patch
+
+- **What’s new:** added a few missing animations, smaller update window, labeled updates
+- **Fixed:** issue where changes in the order tab sometimes didn’t show up right after coming from the make list tab
+- Bug fixes and small improvements
 
 ## v0.7.1 · Dec 19, 2026
 
